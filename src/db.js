@@ -1,0 +1,112 @@
+'use strict';
+const { Pool } = require('pg');
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  // Render's managed Postgres requires SSL from external connections;
+  // the internal connection string works without it, so keep SSL permissive.
+  ssl: process.env.DATABASE_SSL === 'require'
+    ? { rejectUnauthorized: false }
+    : undefined,
+});
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id            SERIAL PRIMARY KEY,
+  username      TEXT UNIQUE NOT NULL,
+  display_name  TEXT NOT NULL,
+  email         TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  bio           TEXT DEFAULT '',
+  lang          TEXT DEFAULT 'ja',
+  is_official   BOOLEAN DEFAULT FALSE,
+  is_admin      BOOLEAN DEFAULT FALSE,
+  created_at    TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  followee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (follower_id, followee_id),
+  CHECK (follower_id <> followee_id)
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id         SERIAL PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body       TEXT NOT NULL CHECK (char_length(body) <= 2000),
+  link_url   TEXT,
+  price_text TEXT,
+  is_pr      BOOLEAN DEFAULT FALSE,
+  parent_id  INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  -- Moderation: a post may be hidden ONLY when it is illegal content.
+  -- There is deliberately no column or code path for suspending accounts.
+  hidden         BOOLEAN DEFAULT FALSE,
+  hidden_reason  TEXT,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS likes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (user_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS reposts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (user_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS saves (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (user_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS businesses (
+  id         SERIAL PRIMARY KEY,
+  user_id    INTEGER UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  category   TEXT NOT NULL CHECK (category IN
+    ('物販','アフィリエイト','占い・鑑定','競馬情報','デジタル商品','サービス','その他')),
+  intro      TEXT DEFAULT '',
+  shop_url   TEXT,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Moderation is graduated: report -> warning -> hide the single post
+-- (illegal content only). Accounts are never frozen or suspended.
+CREATE TABLE IF NOT EXISTS reports (
+  id          SERIAL PRIMARY KEY,
+  post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason      TEXT NOT NULL,
+  status      TEXT DEFAULT 'pending' CHECK (status IN ('pending','warned','hidden','dismissed')),
+  created_at  TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS warnings (
+  id         SERIAL PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id    INTEGER REFERENCES posts(id) ON DELETE SET NULL,
+  message    TEXT NOT NULL,
+  issued_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_parent ON posts (parent_id);
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows (followee_id);
+`;
+
+async function migrate() {
+  await pool.query(SCHEMA);
+}
+
+module.exports = { pool, migrate };
