@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loop — ビジネスをしたい人のためのSNS</title>
+<style>
+  :root{--green:#14532d;--gold:#b8860b;--bg:#f7f7f2;--card:#fff;--line:#e3e3d8;--muted:#777}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:#222}
+  a{color:var(--green);text-decoration:none}
+  header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);z-index:10}
+  .bar{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:.75rem;padding:.55rem 1rem}
+  .logo{font-weight:800;font-size:1.35rem;color:var(--green);letter-spacing:.02em}
+  .logo span{color:var(--gold)}
+  nav.main{display:flex;gap:.25rem;margin-left:.5rem}
+  nav.main button,.ghost{background:none;border:none;padding:.45rem .7rem;border-radius:999px;cursor:pointer;font-size:.92rem;color:#333}
+  nav.main button.active{background:var(--green);color:#fff}
+  .spacer{flex:1}
+  .btn{background:var(--green);color:#fff;border:none;padding:.5rem 1rem;border-radius:999px;cursor:pointer;font-size:.92rem}
+  .btn.sub{background:#fff;color:var(--green);border:1px solid var(--green)}
+  .btn:disabled{opacity:.5}
+  main{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:1fr 300px;gap:1rem;padding:1rem}
+  @media(max-width:820px){main{grid-template-columns:1fr}.side{display:none}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1rem;margin-bottom:1rem}
+  .tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:1rem}
+  .tabs button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:.4rem .9rem;cursor:pointer}
+  .tabs button.active{background:var(--green);color:#fff;border-color:var(--green)}
+  textarea,input[type=text],input[type=email],input[type=password],input[type=url],select{width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+  textarea{resize:vertical;min-height:64px}
+  .row{display:flex;gap:.5rem;align-items:center}
+  .post{border-bottom:1px solid var(--line);padding:.85rem 0}
+  .post:last-child{border-bottom:none}
+  .phead{display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}
+  .pname{font-weight:700}
+  .phandle{color:var(--muted);font-size:.85rem}
+  .ptime{color:var(--muted);font-size:.8rem;margin-left:auto}
+  .badge{font-size:.68rem;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:.05rem .35rem}
+  .pr{font-size:.68rem;background:#c0392b;color:#fff;border-radius:6px;padding:.1rem .4rem;font-weight:700}
+  .bizchip{font-size:.7rem;background:#eef4ee;border:1px solid var(--line);border-radius:999px;padding:.1rem .5rem;color:var(--green);cursor:pointer}
+  .pbody{white-space:pre-wrap;word-break:break-word;margin:.35rem 0}
+  .plink{display:block;border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;margin:.4rem 0;color:var(--green);word-break:break-all}
+  .price{font-weight:700;color:var(--gold)}
+  .actions{display:flex;gap:1.1rem;margin-top:.4rem}
+  .actions button{background:none;border:none;cursor:pointer;color:var(--muted);font-size:.85rem;padding:.15rem .3rem}
+  .actions button.on{color:var(--green);font-weight:700}
+  .muted{color:var(--muted);font-size:.88rem}
+  .err{color:#c0392b;font-size:.9rem;min-height:1.2em}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:50}
+  .modal.open{display:flex}
+  .modal .box{background:#fff;border-radius:16px;max-width:420px;width:92%;padding:1.25rem;max-height:88vh;overflow:auto}
+  .plan{border:1px solid var(--line);border-radius:14px;padding:1rem;margin-bottom:.8rem;background:#fff}
+  .plan h3{margin:.1rem 0}
+  .plan .amt{font-size:1.3rem;font-weight:800;color:var(--green)}
+  .chip{display:inline-block;border:1px solid var(--line);background:#fff;border-radius:999px;padding:.35rem .8rem;margin:0 .3rem .5rem 0;cursor:pointer}
+  .chip.active{background:var(--green);color:#fff}
+  footer{max-width:1080px;margin:0 auto;padding:1rem;color:var(--muted);font-size:.85rem}
+  .warn{background:#fff8e1;border:1px solid #e6c87a;border-radius:10px;padding:.6rem .8rem;margin-bottom:.5rem}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo">L<span>oo</span>p</div>
+    <nav class="main">
+      <button data-view="home" class="active" data-i18n="nav_home">ホーム</button>
+      <button data-view="plaza" data-i18n="nav_plaza">ビジネス広場</button>
+      <button data-view="plans" data-i18n="nav_plans">プレミアム</button>
+    </nav>
+    <div class="spacer"></div>
+    <button class="ghost" id="langBtn">EN</button>
+    <span id="authArea"></span>
+  </div>
+</header>
+
+<main>
+  <section id="feedCol">
+    <!-- HOME -->
+    <div id="view-home">
+      <div class="card" id="composeCard">
+        <textarea id="composeBody" maxlength="2000" data-i18n-ph="compose_ph" placeholder="いま何を売っていますか？ 何を探していますか？"></textarea>
+        <div class="row" style="margin-top:.5rem">
+          <input type="url" id="composeLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
+          <input type="text" id="composePrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
+        </div>
+        <div class="row" style="margin-top:.5rem">
+          <label class="muted"><input type="checkbox" id="composePr"> <span data-i18n="pr_label">広告・PR投稿</span></label>
+          <span class="muted" id="charCount">0 / 500</span>
+          <div class="spacer"></div>
+          <button class="btn" id="postBtn" data-i18n="post_btn">投稿する</button>
+        </div>
+        <div class="err" id="composeErr"></div>
+      </div>
+      <div class="tabs" id="tlTabs">
+        <button data-tl="recommended" class="active" data-i18n="tl_reco">おすすめ</button>
+        <button data-tl="following" data-i18n="tl_follow">フォロー中</button>
+        <button data-tl="pr" data-i18n="tl_pr">PR・商品</button>
+        <button data-tl="latest" data-i18n="tl_latest">最新</button>
+        <button data-tl="saved" data-i18n="tl_saved">保存済み</button>
+      </div>
+      <div class="card" id="feed"></div>
+    </div>
+
+    <!-- PROFILE -->
+    <div id="view-profile" class="hidden">
+      <div class="card" id="profileCard"></div>
+      <div class="card" id="profilePosts"></div>
+    </div>
+
+    <!-- POST DETAIL -->
+    <div id="view-post" class="hidden">
+      <div class="card" id="postDetail"></div>
+      <div class="card">
+        <h3 data-i18n="replies">返信</h3>
+        <div id="replyList"></div>
+        <textarea id="replyBody" data-i18n-ph="reply_ph" placeholder="返信を書く"></textarea>
+        <div class="row" style="margin-top:.5rem"><div class="spacer"></div>
+        <button class="btn" id="replyBtn" data-i18n="reply_btn">返信する</button></div>
+        <div class="err" id="replyErr"></div>
+      </div>
+    </div>
+
+    <!-- PLAZA -->
+    <div id="view-plaza" class="hidden">
+      <div class="card">
+        <h2 data-i18n="plaza_title">ビジネス広場</h2>
+        <p class="muted" data-i18n="plaza_sub">自分のビジネスを登録して、投稿と一緒に見つけてもらう場所です。</p>
+        <div id="catChips"></div>
+        <div id="bizList"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="biz_pr">ビジネスのPR投稿</h3>
+        <div id="plazaPosts"></div>
+      </div>
+      <div class="card" id="bizFormCard">
+        <h3 data-i18n="biz_form">自分のビジネスを登録・編集</h3>
+        <input type="text" id="bizName" data-i18n-ph="biz_name_ph" placeholder="店舗名・屋号">
+        <div style="height:.5rem"></div>
+        <select id="bizCat"></select>
+        <div style="height:.5rem"></div>
+        <textarea id="bizIntro" data-i18n-ph="biz_intro_ph" placeholder="紹介文"></textarea>
+        <div style="height:.5rem"></div>
+        <input type="url" id="bizUrl" data-i18n-ph="biz_url_ph" placeholder="店舗リンク（https://…）">
+        <div class="row" style="margin-top:.6rem">
+          <button class="btn" id="bizSave" data-i18n="save">保存</button>
+          <button class="btn sub" id="bizDelete" data-i18n="delete">削除</button>
+        </div>
+        <div class="err" id="bizErr"></div>
+      </div>
+    </div>
+
+    <!-- PLANS -->
+    <div id="view-plans" class="hidden">
+      <div class="card">
+        <h2 data-i18n="plans_title">Loop プレミアム</h2>
+        <p class="muted" data-i18n="plans_note">決済機能は近日公開です。現在、課金は発生しません。</p>
+        <div class="row">
+          <label class="muted"><input type="radio" name="cycle" value="monthly" checked> <span data-i18n="monthly">月額</span></label>
+          <label class="muted"><input type="radio" name="cycle" value="yearly"> <span data-i18n="yearly">年額（17%オフ）</span></label>
+        </div>
+        <div id="planList" style="margin-top:1rem"></div>
+      </div>
+    </div>
+
+    <!-- WARNINGS -->
+    <div id="view-warnings" class="hidden">
+      <div class="card">
+        <h2 data-i18n="warnings_title">運営からのお知らせ</h2>
+        <p class="muted" data-i18n="warnings_sub">Loopはアカウントを凍結しません。ルールに関する注意はここに届きます。</p>
+        <div id="warningList"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <input type="text" id="searchBox" data-i18n-ph="search_ph" placeholder="検索（投稿・ユーザー）">
+      <div id="searchResults" style="margin-top:.6rem"></div>
+    </div>
+    <div class="card">
+      <h3 data-i18n="trends">トレンド</h3>
+      <div id="trendList" class="muted">…</div>
+    </div>
+    <div class="card">
+      <h3>Loop</h3>
+      <p class="muted" data-i18n="about_loop">ビジネスをしたい人のためのSNS。アカウント凍結なしがLoopの方針です。</p>
+      <p class="muted"><a href="#" id="myWarningsLink" data-i18n="warnings_link">運営からのお知らせ</a></p>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <a href="/legal/terms.html" data-i18n="terms">利用規約</a> ・
+  <a href="/legal/privacy.html" data-i18n="privacy">プライバシーポリシー</a> ・
+  <a href="/legal/tokushoho.html" data-i18n="tokushoho">特定商取引法に基づく表記</a>
+  <div>© Loop</div>
+</footer>
+
+<!-- AUTH MODAL -->
+<div class="modal" id="authModal">
+  <div class="box">
+    <h2 id="authTitle">ログイン</h2>
+    <div id="regFields">
+      <input type="text" id="regUsername" placeholder="username (a-z, 0-9, _)">
+      <div style="height:.5rem"></div>
+      <input type="text" id="regDisplay" data-i18n-ph="display_ph" placeholder="表示名">
+      <div style="height:.5rem"></div>
+    </div>
+    <input type="text" id="authId" data-i18n-ph="id_ph" placeholder="ユーザー名またはメール">
+    <div style="height:.5rem"></div>
+    <input type="password" id="authPw" data-i18n-ph="pw_ph" placeholder="パスワード（8文字以上）">
+    <div class="err" id="authErr"></div>
+    <div class="row">
+      <button class="btn" id="authSubmit">OK</button>
+      <button class="btn sub" id="authCancel" data-i18n="cancel">キャンセル</button>
+      <div class="spacer"></div>
+      <a href="#" id="authSwitch"></a>
+    </div>
+  </div>
+</div>
+
+<!-- REPORT MODAL -->
+<div class="modal" id="reportModal">
+  <div class="box">
+    <h2 data-i18n="report_title">投稿を通報</h2>
+    <p class="muted" data-i18n="report_sub">通報は運営が確認し、まず投稿者への警告から対応します。投稿の非表示は違法コンテンツの場合のみです。</p>
+    <textarea id="reportReason" data-i18n-ph="report_ph" placeholder="理由を書いてください"></textarea>
+    <div class="err" id="reportErr"></div>
+    <div class="row" style="margin-top:.6rem">
+      <button class="btn" id="reportSubmit" data-i18n="send">送信</button>
+      <button class="btn sub" id="reportCancel" data-i18n="cancel">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ------------------------------- i18n ---------------------------------- */
+const I18N = {
+  ja: { nav_home:'ホーム', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+    compose_ph:'いま何を売っていますか？ 何を探していますか？', link_ph:'商品リンク（https://…）',
+    price_ph:'価格（例 ¥1,000）', pr_label:'広告・PR投稿', post_btn:'投稿する',
+    tl_reco:'おすすめ', tl_follow:'フォロー中', tl_pr:'PR・商品', tl_latest:'最新', tl_saved:'保存済み',
+    replies:'返信', reply_ph:'返信を書く', reply_btn:'返信する',
+    plaza_title:'ビジネス広場', plaza_sub:'自分のビジネスを登録して、投稿と一緒に見つけてもらう場所です。',
+    biz_pr:'ビジネスのPR投稿', biz_form:'自分のビジネスを登録・編集', biz_name_ph:'店舗名・屋号',
+    biz_intro_ph:'紹介文', biz_url_ph:'店舗リンク（https://…）', save:'保存', delete:'削除',
+    plans_title:'Loop プレミアム', plans_note:'決済機能は近日公開です。現在、課金は発生しません。',
+    monthly:'月額', yearly:'年額（17%オフ）', per_month:'/月', per_year:'/年', coming:'近日公開',
+    warnings_title:'運営からのお知らせ', warnings_sub:'Loopはアカウントを凍結しません。ルールに関する注意はここに届きます。',
+    warnings_link:'運営からのお知らせ', search_ph:'検索（投稿・ユーザー）', trends:'トレンド',
+    about_loop:'ビジネスをしたい人のためのSNS。アカウント凍結なしがLoopの方針です。',
+    terms:'利用規約', privacy:'プライバシーポリシー', tokushoho:'特定商取引法に基づく表記',
+    login:'ログイン', register:'新規登録', logout:'ログアウト', cancel:'キャンセル', send:'送信',
+    display_ph:'表示名', id_ph:'ユーザー名またはメール', pw_ph:'パスワード（8文字以上）',
+    report_title:'投稿を通報', report_sub:'通報は運営が確認し、まず投稿者への警告から対応します。投稿の非表示は違法コンテンツの場合のみです。',
+    report_ph:'理由を書いてください', report:'通報', follow:'フォロー', following:'フォロー中',
+    need_login:'ログインが必要です', no_posts:'投稿がありません', no_warnings:'お知らせはありません',
+    official:'公式', posts_unit:'件の投稿', edit_profile:'プロフィールを編集', bio_ph:'自己紹介',
+    to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
+  en: { nav_home:'Home', nav_plaza:'Business Plaza', nav_plans:'Premium',
+    compose_ph:'What are you selling? What are you looking for?', link_ph:'Product link (https://…)',
+    price_ph:'Price (e.g. ¥1,000)', pr_label:'Ad / PR post', post_btn:'Post',
+    tl_reco:'Recommended', tl_follow:'Following', tl_pr:'PR & Products', tl_latest:'Latest', tl_saved:'Saved',
+    replies:'Replies', reply_ph:'Write a reply', reply_btn:'Reply',
+    plaza_title:'Business Plaza', plaza_sub:'Register your business so people find it together with your posts.',
+    biz_pr:'Business PR posts', biz_form:'Register / edit your business', biz_name_ph:'Business name',
+    biz_intro_ph:'Introduction', biz_url_ph:'Shop link (https://…)', save:'Save', delete:'Delete',
+    plans_title:'Loop Premium', plans_note:'Billing is coming soon. You will not be charged now.',
+    monthly:'Monthly', yearly:'Yearly (17% off)', per_month:'/mo', per_year:'/yr', coming:'Coming soon',
+    warnings_title:'Notices from the team', warnings_sub:'Loop never freezes accounts. Rule reminders arrive here.',
+    warnings_link:'Notices from the team', search_ph:'Search posts & users', trends:'Trends',
+    about_loop:'An SNS for people who want to do business. No account freezes — that is Loop policy.',
+    terms:'Terms', privacy:'Privacy Policy', tokushoho:'Legal (Japan)',
+    login:'Log in', register:'Sign up', logout:'Log out', cancel:'Cancel', send:'Send',
+    display_ph:'Display name', id_ph:'Username or email', pw_ph:'Password (8+ chars)',
+    report_title:'Report post', report_sub:'Reports are reviewed; we start with a warning to the author. Posts are hidden only when illegal.',
+    report_ph:'Please describe the reason', report:'Report', follow:'Follow', following:'Following',
+    need_login:'Please log in first', no_posts:'No posts yet', no_warnings:'No notices',
+    official:'Official', posts_unit:'posts', edit_profile:'Edit profile', bio_ph:'Bio',
+    to_register:'New here? Sign up', to_login:'Have an account? Log in', shop:'Visit shop' }
+};
+let lang = localStorage.getItem('loop_lang') || 'ja';
+const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.ja[k] || k;
+function applyI18n() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.getElementById('langBtn').textContent = lang === 'ja' ? 'EN' : '日本語';
+}
+
+/* ------------------------------- state --------------------------------- */
+let me = null;
+try { me = JSON.parse(localStorage.getItem('loop_user') || 'null'); } catch (e) { me = null; }
+let token = localStorage.getItem('loop_token') || '';
+let currentTl = 'recommended';
+let currentPostId = null;
+let reportTargetId = null;
+const CATS = ['物販','アフィリエイト','占い・鑑定','競馬情報','デジタル商品','サービス','その他'];
+let plazaCat = '';
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 'en-US', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
+
+/* ------------------------------- views --------------------------------- */
+function show(view) {
+  ['home','profile','post','plaza','plans','warnings'].forEach(v => {
+    document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
+  });
+  document.querySelectorAll('nav.main button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === view);
+  });
+  if (view === 'home') loadTimeline(currentTl);
+  if (view === 'plaza') loadPlaza();
+  if (view === 'plans') loadPlans();
+  if (view === 'warnings') loadWarnings();
+}
+document.querySelectorAll('nav.main button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+document.getElementById('myWarningsLink').addEventListener('click', (e) => { e.preventDefault(); if (!me) return openAuth('login'); show('warnings'); });
+
+/* ------------------------------- posts --------------------------------- */
+function postHtml(p) {
+  const biz = p.business_name ? `<span class="bizchip" data-user="${esc(p.username)}">${esc(p.business_name)} ・ ${esc(p.business_category || '')}</span>` : '';
+  return `<div class="post" data-id="${p.id}">
+    <div class="phead">
+      <span class="pname" data-user="${esc(p.username)}" style="cursor:pointer">${esc(p.display_name)}</span>
+      ${p.is_official ? `<span class="badge">${t('official')}</span>` : ''}
+      <span class="phandle">@${esc(p.username)}</span>${biz}
+      <span class="ptime">${fmtTime(p.created_at)}</span>
+    </div>
+    <div class="pbody">${p.is_pr ? '<span class="pr">PR</span> ' : ''}${esc(p.body)}</div>
+    ${p.link_url ? `<a class="plink" href="${esc(p.link_url)}" target="_blank" rel="noopener">${p.price_text ? `<span class="price">${esc(p.price_text)}</span> ・ ` : ''}${esc(p.link_url)}</a>` : (p.price_text ? `<div class="price">${esc(p.price_text)}</div>` : '')}
+    <div class="actions">
+      <button data-act="reply">💬 ${p.reply_count}</button>
+      <button data-act="repost" class="${p.reposted ? 'on' : ''}">🔁 ${p.repost_count}</button>
+      <button data-act="like" class="${p.liked ? 'on' : ''}">❤ ${p.like_count}</button>
+      <button data-act="save" class="${p.saved ? 'on' : ''}">🔖 ${p.save_count}</button>
+      <button data-act="report">${t('report')}</button>
+      ${me && me.id === p.author_id ? '<button data-act="del">✕</button>' : ''}
+    </div>
+  </div>`;
+}
+function bindPosts(container) {
+  container.querySelectorAll('.post').forEach(el => {
+    const id = el.dataset.id;
+    el.querySelectorAll('[data-user]').forEach(n => n.addEventListener('click', () => openProfile(n.dataset.user)));
+    el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', async () => {
+      const act = btn.dataset.act;
+      if (act === 'reply') return openPost(id);
+      if (!me) return openAuth('login');
+      try {
+        if (act === 'report') { reportTargetId = id; document.getElementById('reportModal').classList.add('open'); return; }
+        if (act === 'del') { await api('DELETE', '/api/posts/' + id); el.remove(); return; }
+        const r = await api('POST', `/api/posts/${id}/${act}`);
+        btn.classList.toggle('on', r.active);
+        btn.lastChild.textContent = ' ' + r.count;
+      } catch (e) { alert(e.message); }
+    }));
+  });
+}
+async function loadTimeline(kind) {
+  currentTl = kind;
+  document.querySelectorAll('#tlTabs button').forEach(b => b.classList.toggle('active', b.dataset.tl === kind));
+  const feed = document.getElementById('feed');
+  feed.innerHTML = '<span class="muted">…</span>';
+  try {
+    const data = kind === 'saved' ? await api('GET', '/api/saved') : await api('GET', '/api/timeline/' + kind);
+    feed.innerHTML = data.posts.length ? data.posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindPosts(feed);
+  } catch (e) {
+    feed.innerHTML = `<span class="err">${esc(e.message === 'login required' ? t('need_login') : e.message)}</span>`;
+  }
+}
+document.querySelectorAll('#tlTabs button').forEach(b => b.addEventListener('click', () => {
+  if ((b.dataset.tl === 'following' || b.dataset.tl === 'saved') && !me) return openAuth('login');
+  loadTimeline(b.dataset.tl);
+}));
+
+const composeBody = document.getElementById('composeBody');
+composeBody.addEventListener('input', () => {
+  document.getElementById('charCount').textContent = composeBody.value.length + ' / 500';
+});
+document.getElementById('postBtn').addEventListener('click', async () => {
+  const err = document.getElementById('composeErr'); err.textContent = '';
+  if (!me) return openAuth('login');
+  try {
+    await api('POST', '/api/posts', {
+      body: composeBody.value,
+      linkUrl: document.getElementById('composeLink').value || undefined,
+      priceText: document.getElementById('composePrice').value || undefined,
+      isPr: document.getElementById('composePr').checked,
+    });
+    composeBody.value = ''; document.getElementById('composeLink').value = '';
+    document.getElementById('composePrice').value = ''; document.getElementById('composePr').checked = false;
+    document.getElementById('charCount').textContent = '0 / 500';
+    loadTimeline('latest');
+  } catch (e) { err.textContent = e.message; }
+});
+
+/* ------------------------------ profile -------------------------------- */
+async function openProfile(username) {
+  show('profile');
+  const card = document.getElementById('profileCard');
+  const list = document.getElementById('profilePosts');
+  card.innerHTML = '…'; list.innerHTML = '';
+  try {
+    const { user, posts } = await api('GET', '/api/users/' + encodeURIComponent(username));
+    const mine = me && me.id === user.id;
+    card.innerHTML = `
+      <div class="phead"><span class="pname" style="font-size:1.2rem">${esc(user.display_name)}</span>
+      ${user.is_official ? `<span class="badge">${t('official')}</span>` : ''}<span class="phandle">@${esc(user.username)}</span></div>
+      <p>${esc(user.bio || '')}</p>
+      <p class="muted">${user.follower_count} followers ・ ${user.following_count} following</p>
+      ${user.business_name ? `<p><span class="bizchip">${esc(user.business_name)} ・ ${esc(user.business_category)}</span><br><span class="muted">${esc(user.business_intro || '')}</span>
+      ${user.business_shop_url ? `<br><a href="${esc(user.business_shop_url)}" target="_blank" rel="noopener">${t('shop')}</a>` : ''}</p>` : ''}
+      ${mine ? `<button class="btn sub" id="editProfileBtn">${t('edit_profile')}</button>
+        <div id="editProfileForm" class="hidden" style="margin-top:.6rem">
+          <input type="text" id="epName" value="${esc(user.display_name)}">
+          <div style="height:.5rem"></div><textarea id="epBio" placeholder="${t('bio_ph')}">${esc(user.bio || '')}</textarea>
+          <div class="row" style="margin-top:.5rem"><button class="btn" id="epSave">${t('save')}</button></div>
+        </div>`
+      : me ? `<button class="btn ${user.is_following ? 'sub' : ''}" id="followBtn">${user.is_following ? t('following') : t('follow')}</button>` : ''}`;
+    list.innerHTML = posts.length ? posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindPosts(list);
+    const fb = document.getElementById('followBtn');
+    if (fb) fb.addEventListener('click', async () => {
+      const r = await api('POST', '/api/users/' + user.id + '/follow');
+      fb.textContent = r.following ? t('following') : t('follow');
+      fb.classList.toggle('sub', r.following);
+    });
+    const eb = document.getElementById('editProfileBtn');
+    if (eb) eb.addEventListener('click', () => document.getElementById('editProfileForm').classList.toggle('hidden'));
+    const es = document.getElementById('epSave');
+    if (es) es.addEventListener('click', async () => {
+      const r = await api('PATCH', '/api/me', { displayName: document.getElementById('epName').value, bio: document.getElementById('epBio').value });
+      me = r.user; localStorage.setItem('loop_user', JSON.stringify(me)); renderAuth(); openProfile(me.username);
+    });
+  } catch (e) { card.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+/* ----------------------------- post detail ------------------------------ */
+async function openPost(id) {
+  currentPostId = id; show('post');
+  const det = document.getElementById('postDetail');
+  const list = document.getElementById('replyList');
+  det.innerHTML = '…'; list.innerHTML = '';
+  try {
+    const { post, replies } = await api('GET', '/api/posts/' + id);
+    det.innerHTML = postHtml(post); bindPosts(det);
+    list.innerHTML = replies.length ? replies.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindPosts(list);
+  } catch (e) { det.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+document.getElementById('replyBtn').addEventListener('click', async () => {
+  const err = document.getElementById('replyErr'); err.textContent = '';
+  if (!me) return openAuth('login');
+  try {
+    await api('POST', '/api/posts', { body: document.getElementById('replyBody').value, parentId: currentPostId });
+    document.getElementById('replyBody').value = '';
+    openPost(currentPostId);
+  } catch (e) { err.textContent = e.message; }
+});
+
+/* -------------------------------- plaza --------------------------------- */
+async function loadPlaza() {
+  const chips = document.getElementById('catChips');
+  chips.innerHTML = [''].concat(CATS).map(c =>
+    `<span class="chip ${plazaCat === c ? 'active' : ''}" data-cat="${esc(c)}">${c || (lang === 'ja' ? 'すべて' : 'All')}</span>`).join('');
+  chips.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => { plazaCat = ch.dataset.cat; loadPlaza(); }));
+  try {
+    const data = await api('GET', '/api/plaza' + (plazaCat ? '?category=' + encodeURIComponent(plazaCat) : ''));
+    const counts = {}; data.counts.forEach(c => counts[c.category] = c.n);
+    document.getElementById('bizList').innerHTML = data.businesses.length ? data.businesses.map(b => `
+      <div class="post">
+        <div class="phead"><span class="pname" data-user="${esc(b.username)}" style="cursor:pointer">${esc(b.name)}</span>
+        <span class="bizchip">${esc(b.category)}</span>
+        <span class="phandle">@${esc(b.username)}</span></div>
+        <div class="pbody">${esc(b.intro || '')}</div>
+        ${b.shop_url ? `<a class="plink" href="${esc(b.shop_url)}" target="_blank" rel="noopener">${t('shop')} ・ ${esc(b.shop_url)}</a>` : ''}
+      </div>`).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    document.getElementById('bizList').querySelectorAll('[data-user]').forEach(n =>
+      n.addEventListener('click', () => openProfile(n.dataset.user)));
+    const pp = document.getElementById('plazaPosts');
+    pp.innerHTML = data.prPosts.length ? data.prPosts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindPosts(pp);
+  } catch (e) { document.getElementById('bizList').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+document.getElementById('bizCat').innerHTML = CATS.map(c => `<option>${c}</option>`).join('');
+document.getElementById('bizSave').addEventListener('click', async () => {
+  const err = document.getElementById('bizErr'); err.textContent = '';
+  if (!me) return openAuth('login');
+  try {
+    await api('POST', '/api/business', {
+      name: document.getElementById('bizName').value,
+      category: document.getElementById('bizCat').value,
+      intro: document.getElementById('bizIntro').value,
+      shopUrl: document.getElementById('bizUrl').value || undefined,
+    });
+    loadPlaza();
+  } catch (e) { err.textContent = e.message; }
+});
+document.getElementById('bizDelete').addEventListener('click', async () => {
+  if (!me) return openAuth('login');
+  await api('DELETE', '/api/business'); loadPlaza();
+});
+
+/* -------------------------------- plans --------------------------------- */
+async function loadPlans() {
+  const data = await api('GET', '/api/plans');
+  const cycle = document.querySelector('input[name=cycle]:checked').value;
+  document.getElementById('planList').innerHTML = data.plans.map(p => {
+    const amt = cycle === 'yearly' ? p.yearly : p.monthly;
+    const unit = cycle === 'yearly' ? t('per_year') : t('per_month');
+    const perks = (lang === 'ja' ? p.perks_ja : p.perks_en).map(x => `<li>${esc(x)}</li>`).join('');
+    return `<div class="plan"><h3>${esc(p.name)}</h3>
+      <div class="amt">¥${amt.toLocaleString()}<span class="muted" style="font-size:.9rem">${unit}</span></div>
+      <ul>${perks}</ul>
+      <button class="btn" disabled>${t('coming')}</button></div>`;
+  }).join('');
+}
+document.querySelectorAll('input[name=cycle]').forEach(r => r.addEventListener('change', loadPlans));
+
+/* ------------------------------- warnings ------------------------------- */
+async function loadWarnings() {
+  const list = document.getElementById('warningList');
+  if (!me) { list.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  const data = await api('GET', '/api/me/warnings');
+  list.innerHTML = data.warnings.length
+    ? data.warnings.map(w => `<div class="warn">${esc(w.message)}<div class="muted">${fmtTime(w.created_at)}</div></div>`).join('')
+    : `<span class="muted">${t('no_warnings')}</span>`;
+}
+
+/* --------------------------- search & trends ---------------------------- */
+let searchTimer = null;
+document.getElementById('searchBox').addEventListener('input', (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const q = e.target.value.trim();
+    const box = document.getElementById('searchResults');
+    if (!q) { box.innerHTML = ''; return; }
+    const data = await api('GET', '/api/search?q=' + encodeURIComponent(q));
+    box.innerHTML =
+      data.users.map(u => `<div class="post"><span class="pname" data-user="${esc(u.username)}" style="cursor:pointer">${esc(u.display_name)}</span> <span class="phandle">@${esc(u.username)}</span></div>`).join('') +
+      data.posts.map(postHtml).join('');
+    bindPosts(box);
+    box.querySelectorAll('[data-user]').forEach(n => n.addEventListener('click', () => openProfile(n.dataset.user)));
+  }, 300);
+});
+async function loadTrends() {
+  const data = await api('GET', '/api/trends');
+  document.getElementById('trendList').innerHTML = data.trends.length
+    ? data.trends.map(x => `<div>${esc(x.tag)} <span>・ ${x.post_count} ${t('posts_unit')}</span></div>`).join('')
+    : t('no_posts');
+}
+
+/* --------------------------------- auth --------------------------------- */
+let authMode = 'login';
+function openAuth(mode) {
+  authMode = mode;
+  document.getElementById('authModal').classList.add('open');
+  document.getElementById('regFields').style.display = mode === 'register' ? '' : 'none';
+  document.getElementById('authId').placeholder = mode === 'register' ? 'email' : t('id_ph');
+  document.getElementById('authTitle').textContent = mode === 'register' ? t('register') : t('login');
+  document.getElementById('authSwitch').textContent = mode === 'register' ? t('to_login') : t('to_register');
+  document.getElementById('authErr').textContent = '';
+}
+document.getElementById('authSwitch').addEventListener('click', (e) => { e.preventDefault(); openAuth(authMode === 'login' ? 'register' : 'login'); });
+document.getElementById('authCancel').addEventListener('click', () => document.getElementById('authModal').classList.remove('open'));
+document.getElementById('authSubmit').addEventListener('click', async () => {
+  const err = document.getElementById('authErr'); err.textContent = '';
+  try {
+    let data;
+    if (authMode === 'register') {
+      data = await api('POST', '/api/auth/register', {
+        username: document.getElementById('regUsername').value.trim(),
+        displayName: document.getElementById('regDisplay').value.trim(),
+        email: document.getElementById('authId').value.trim(),
+        password: document.getElementById('authPw').value,
+        lang,
+      });
+    } else {
+      data = await api('POST', '/api/auth/login', {
+        identifier: document.getElementById('authId').value.trim(),
+        password: document.getElementById('authPw').value,
+      });
+    }
+    token = data.token; me = data.user;
+    localStorage.setItem('loop_token', token);
+    localStorage.setItem('loop_user', JSON.stringify(me));
+    document.getElementById('authModal').classList.remove('open');
+    renderAuth(); loadTimeline(currentTl);
+  } catch (e) { err.textContent = e.message; }
+});
+function renderAuth() {
+  const area = document.getElementById('authArea');
+  if (me) {
+    area.innerHTML = `<button class="ghost" id="meBtn">@${esc(me.username)}</button><button class="btn sub" id="logoutBtn">${t('logout')}</button>`;
+    document.getElementById('meBtn').addEventListener('click', () => openProfile(me.username));
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await api('POST', '/api/auth/logout').catch(() => {});
+      token = ''; me = null;
+      localStorage.removeItem('loop_token'); localStorage.removeItem('loop_user');
+      renderAuth(); show('home');
+    });
+  } else {
+    area.innerHTML = `<button class="btn sub" id="loginBtn">${t('login')}</button> <button class="btn" id="regBtn">${t('register')}</button>`;
+    document.getElementById('loginBtn').addEventListener('click', () => openAuth('login'));
+    document.getElementById('regBtn').addEventListener('click', () => openAuth('register'));
+  }
+}
+
+/* -------------------------------- report -------------------------------- */
+document.getElementById('reportCancel').addEventListener('click', () => document.getElementById('reportModal').classList.remove('open'));
+document.getElementById('reportSubmit').addEventListener('click', async () => {
+  const err = document.getElementById('reportErr'); err.textContent = '';
+  try {
+    await api('POST', '/api/reports', { postId: Number(reportTargetId), reason: document.getElementById('reportReason').value });
+    document.getElementById('reportModal').classList.remove('open');
+    document.getElementById('reportReason').value = '';
+  } catch (e) { err.textContent = e.message; }
+});
+
+/* --------------------------------- misc --------------------------------- */
+document.getElementById('langBtn').addEventListener('click', () => {
+  lang = lang === 'ja' ? 'en' : 'ja';
+  localStorage.setItem('loop_lang', lang);
+  applyI18n(); loadTimeline(currentTl); loadTrends();
+});
+
+applyI18n();
+renderAuth();
+loadTimeline('recommended');
+loadTrends();
+</script>
+</body>
+</html>
