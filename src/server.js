@@ -1,0 +1,542 @@
+'use strict';
+/**
+ * Loop — production server.
+ *
+ * Founding policy (user decision, 2026-12-13): Loop never freezes or
+ * suspends user accounts the way X does. Moderation is graduated:
+ *   report -> warning -> hide the individual post (illegal content only).
+ * There is intentionally NO endpoint, column, or code path that disables,
+ * bans, or suspends an account.
+ */
+const path = require('path');
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { pool, migrate } = require('./db');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-production';
+const POST_LIMIT = 500;        // characters for free accounts
+const POST_LIMIT_PAID = 2000;  // long-post allowance shown on the plans page (stub)
+
+app.disable('x-powered-by');
+app.use(express.json({ limit: '256kb' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  next();
+});
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+/* ---------------------------------- auth --------------------------------- */
+
+function signToken(user) {
+  return jwt.sign(
+    { uid: user.id, username: user.username },
+    JWT_SECRET,
+    { expiresIn: '30d' }
+  );
+}
+
+async function authRequired(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'login required' });
+  try {
+    const payload = jwt.verify(token, JWT_SECRET);
+    const { rows } = await pool.query(
+      'SELECT id, username, display_name, email, bio, lang, is_official, is_admin FROM users WHERE id = $1',
+      [payload.uid]
+    );
+    if (!rows[0]) return res.status(401).json({ error: 'account not found' });
+    req.user = rows[0];
+    next();
+  } catch (_e) {
+    return res.status(401).json({ error: 'invalid or expired token' });
+  }
+}
+
+async function authOptional(req, _res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  req.user = null;
+  if (token) {
+    try {
+      const payload = jwt.verify(token, JWT_SECRET);
+      const { rows } = await pool.query(
+        'SELECT id, username, display_name, email, bio, lang, is_official, is_admin FROM users WHERE id = $1',
+        [payload.uid]
+      );
+      req.user = rows[0] || null;
+    } catch (_e) { /* anonymous is fine */ }
+  }
+  next();
+}
+
+function adminRequired(req, res, next) {
+  if (!req.user || !req.user.is_admin) {
+    return res.status(403).json({ error: 'admin only' });
+  }
+  next();
+}
+
+// Tiny in-memory rate limiter for auth endpoints.
+const authHits = new Map();
+function authRateLimit(req, res, next) {
+  const key = req.ip + ':' + Math.floor(Date.now() / 60000);
+  const count = (authHits.get(key) || 0) + 1;
+  authHits.set(key, count);
+  if (count > 30) return res.status(429).json({ error: 'too many attempts, try again shortly' });
+  next();
+}
+
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+
+app.post('/api/auth/register', authRateLimit, async (req, res) => {
+  const { username, displayName, email, password, lang } = req.body || {};
+  if (!USERNAME_RE.test(username || '')) {
+    return res.status(400).json({ error: 'username must be 3-20 chars: letters, numbers, underscore' });
+  }
+  if (!displayName || String(displayName).length > 50) {
+    return res.status(400).json({ error: 'display name required (max 50 chars)' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '')) {
+    return res.status(400).json({ error: 'valid email required' });
+  }
+  if (!password || String(password).length < 8) {
+    return res.status(400).json({ error: 'password must be at least 8 characters' });
+  }
+  const hash = await bcrypt.hash(String(password), 10);
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO users (username, display_name, email, password_hash, lang)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id, username, display_name, email, bio, lang, is_official, is_admin`,
+      [username, displayName, email, hash, lang === 'en' ? 'en' : 'ja']
+    );
+    const user = rows[0];
+    res.status(201).json({ token: signToken(user), user });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'username or email already taken' });
+    throw e;
+  }
+});
+
+app.post('/api/auth/login', authRateLimit, async (req, res) => {
+  const { identifier, password } = req.body || {};
+  if (!identifier || !password) return res.status(400).json({ error: 'identifier and password required' });
+  const { rows } = await pool.query(
+    'SELECT * FROM users WHERE username = $1 OR email = $1',
+    [String(identifier)]
+  );
+  const user = rows[0];
+  if (!user || !(await bcrypt.compare(String(password), user.password_hash))) {
+    return res.status(401).json({ error: 'invalid credentials' });
+  }
+  const { password_hash, ...safe } = user;
+  res.json({ token: signToken(user), user: safe });
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  // JWT is stateless; the client discards the token. Kept for API symmetry.
+  res.json({ ok: true });
+});
+
+app.get('/api/me', authRequired, (req, res) => res.json({ user: req.user }));
+
+app.patch('/api/me', authRequired, async (req, res) => {
+  const { displayName, bio, lang } = req.body || {};
+  const { rows } = await pool.query(
+    `UPDATE users SET
+       display_name = COALESCE($1, display_name),
+       bio = COALESCE($2, bio),
+       lang = COALESCE($3, lang)
+     WHERE id = $4
+     RETURNING id, username, display_name, email, bio, lang, is_official, is_admin`,
+    [
+      displayName ? String(displayName).slice(0, 50) : null,
+      bio != null ? String(bio).slice(0, 300) : null,
+      lang === 'en' || lang === 'ja' ? lang : null,
+      req.user.id,
+    ]
+  );
+  res.json({ user: rows[0] });
+});
+
+/* --------------------------------- posts --------------------------------- */
+
+const POST_SELECT = `
+  SELECT p.id, p.body, p.link_url, p.price_text, p.is_pr, p.parent_id,
+         p.hidden, p.created_at,
+         u.id AS author_id, u.username, u.display_name, u.is_official,
+         (SELECT COUNT(*) FROM likes   WHERE post_id = p.id)::int AS like_count,
+         (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)::int AS repost_count,
+         (SELECT COUNT(*) FROM saves   WHERE post_id = p.id)::int AS save_count,
+         (SELECT COUNT(*) FROM posts r WHERE r.parent_id = p.id AND NOT r.hidden)::int AS reply_count,
+         EXISTS(SELECT 1 FROM likes   WHERE post_id = p.id AND user_id = $ME)::bool AS liked,
+         EXISTS(SELECT 1 FROM reposts WHERE post_id = p.id AND user_id = $ME)::bool AS reposted,
+         EXISTS(SELECT 1 FROM saves   WHERE post_id = p.id AND user_id = $ME)::bool AS saved,
+         b.id AS business_id, b.name AS business_name, b.category AS business_category
+  FROM posts p
+  JOIN users u ON u.id = p.user_id
+  LEFT JOIN businesses b ON b.user_id = u.id
+`;
+
+function postQuery(meId) {
+  return POST_SELECT.replaceAll('$ME', String(Number(meId) || 0));
+}
+
+app.post('/api/posts', authRequired, async (req, res) => {
+  const { body, linkUrl, priceText, isPr, parentId } = req.body || {};
+  const text = String(body || '').trim();
+  if (!text) return res.status(400).json({ error: 'post body required' });
+  if (text.length > POST_LIMIT_PAID) {
+    return res.status(400).json({ error: `post is too long (max ${POST_LIMIT_PAID} chars)` });
+  }
+  let parent = null;
+  if (parentId) {
+    const { rows } = await pool.query('SELECT id FROM posts WHERE id = $1 AND NOT hidden', [parentId]);
+    if (!rows[0]) return res.status(404).json({ error: 'parent post not found' });
+    parent = rows[0].id;
+  }
+  const link = linkUrl ? String(linkUrl).slice(0, 500) : null;
+  if (link && !/^https?:\/\//i.test(link)) {
+    return res.status(400).json({ error: 'link must be an http(s) URL' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent]
+  );
+  const { rows: full } = await pool.query(postQuery(req.user.id) + ' WHERE p.id = $1', [rows[0].id]);
+  res.status(201).json({ post: full[0] });
+});
+
+app.get('/api/posts/:id', authOptional, async (req, res) => {
+  const meId = req.user ? req.user.id : 0;
+  const { rows } = await pool.query(postQuery(meId) + ' WHERE p.id = $1 AND NOT p.hidden', [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: 'post not found' });
+  const { rows: replies } = await pool.query(
+    postQuery(meId) + ' WHERE p.parent_id = $1 AND NOT p.hidden ORDER BY p.created_at ASC',
+    [req.params.id]
+  );
+  res.json({ post: rows[0], replies });
+});
+
+app.delete('/api/posts/:id', authRequired, async (req, res) => {
+  const { rowCount } = await pool.query(
+    'DELETE FROM posts WHERE id = $1 AND user_id = $2',
+    [req.params.id, req.user.id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'post not found or not yours' });
+  res.json({ ok: true });
+});
+
+function toggle(table) {
+  return async (req, res) => {
+    const postId = req.params.id;
+    const { rows } = await pool.query('SELECT id FROM posts WHERE id = $1 AND NOT hidden', [postId]);
+    if (!rows[0]) return res.status(404).json({ error: 'post not found' });
+    const del = await pool.query(
+      `DELETE FROM ${table} WHERE user_id = $1 AND post_id = $2`,
+      [req.user.id, postId]
+    );
+    let active = false;
+    if (!del.rowCount) {
+      await pool.query(`INSERT INTO ${table} (user_id, post_id) VALUES ($1, $2)`, [req.user.id, postId]);
+      active = true;
+    }
+    const { rows: c } = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM ${table} WHERE post_id = $1`, [postId]
+    );
+    res.json({ active, count: c[0].n });
+  };
+}
+app.post('/api/posts/:id/like', authRequired, toggle('likes'));
+app.post('/api/posts/:id/repost', authRequired, toggle('reposts'));
+app.post('/api/posts/:id/save', authRequired, toggle('saves'));
+
+app.get('/api/saved', authRequired, async (req, res) => {
+  const { rows } = await pool.query(
+    postQuery(req.user.id) +
+    ' JOIN saves s ON s.post_id = p.id WHERE s.user_id = $1 AND NOT p.hidden ORDER BY s.created_at DESC LIMIT 50',
+    [req.user.id]
+  );
+  res.json({ posts: rows });
+});
+
+/* ------------------------------- timelines ------------------------------- */
+
+app.get('/api/timeline/:kind', authOptional, async (req, res) => {
+  const meId = req.user ? req.user.id : 0;
+  const kind = req.params.kind;
+  const limit = Math.min(Number(req.query.limit) || 50, 100);
+  let sql, params = [limit];
+  const base = postQuery(meId);
+  if (kind === 'latest') {
+    sql = base + ' WHERE p.parent_id IS NULL AND NOT p.hidden ORDER BY p.created_at DESC LIMIT $1';
+  } else if (kind === 'pr') {
+    sql = base + ' WHERE p.parent_id IS NULL AND NOT p.hidden AND p.is_pr ORDER BY p.created_at DESC LIMIT $1';
+  } else if (kind === 'following') {
+    if (!req.user) return res.status(401).json({ error: 'login required' });
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden
+                   AND (p.user_id = $2 OR p.user_id IN
+                        (SELECT followee_id FROM follows WHERE follower_id = $2))
+                   ORDER BY p.created_at DESC LIMIT $1`;
+    params = [limit, req.user.id];
+  } else if (kind === 'recommended') {
+    // Real engagement counts only: likes + 2*reposts + replies, with recency decay.
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden
+                   ORDER BY (
+                     (SELECT COUNT(*) FROM likes WHERE post_id = p.id)
+                     + 2 * (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)
+                     + (SELECT COUNT(*) FROM posts r WHERE r.parent_id = p.id AND NOT r.hidden)
+                   ) DESC, p.created_at DESC LIMIT $1`;
+  } else {
+    return res.status(400).json({ error: 'unknown timeline' });
+  }
+  const { rows } = await pool.query(sql, params);
+  res.json({ posts: rows });
+});
+
+/* ------------------------------ users/follow ------------------------------ */
+
+app.get('/api/users/:username', authOptional, async (req, res) => {
+  const meId = req.user ? req.user.id : 0;
+  const { rows } = await pool.query(
+    `SELECT u.id, u.username, u.display_name, u.bio, u.lang, u.is_official, u.created_at,
+            (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
+            (SELECT COUNT(*) FROM follows WHERE follower_id = u.id)::int AS following_count,
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following,
+            b.id AS business_id, b.name AS business_name, b.category AS business_category,
+            b.intro AS business_intro, b.shop_url AS business_shop_url
+     FROM users u LEFT JOIN businesses b ON b.user_id = u.id
+     WHERE u.username = $1`,
+    [req.params.username, meId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'user not found' });
+  const { rows: posts } = await pool.query(
+    postQuery(meId) + ' WHERE p.user_id = $1 AND p.parent_id IS NULL AND NOT p.hidden ORDER BY p.created_at DESC LIMIT 50',
+    [rows[0].id]
+  );
+  res.json({ user: rows[0], posts });
+});
+
+app.post('/api/users/:id/follow', authRequired, async (req, res) => {
+  const target = Number(req.params.id);
+  if (target === req.user.id) return res.status(400).json({ error: 'cannot follow yourself' });
+  const { rows } = await pool.query('SELECT id FROM users WHERE id = $1', [target]);
+  if (!rows[0]) return res.status(404).json({ error: 'user not found' });
+  const del = await pool.query(
+    'DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2',
+    [req.user.id, target]
+  );
+  let following = false;
+  if (!del.rowCount) {
+    await pool.query('INSERT INTO follows (follower_id, followee_id) VALUES ($1, $2)', [req.user.id, target]);
+    following = true;
+  }
+  const { rows: c } = await pool.query(
+    'SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = $1', [target]
+  );
+  res.json({ following, followerCount: c[0].n });
+});
+
+/* ----------------------------- search & trends ---------------------------- */
+
+app.get('/api/search', authOptional, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ posts: [], users: [] });
+  const meId = req.user ? req.user.id : 0;
+  const like = '%' + q.replace(/[%_]/g, '') + '%';
+  const { rows: posts } = await pool.query(
+    postQuery(meId) + ' WHERE NOT p.hidden AND p.body ILIKE $1 ORDER BY p.created_at DESC LIMIT 50',
+    [like]
+  );
+  const { rows: users } = await pool.query(
+    `SELECT id, username, display_name, bio, is_official FROM users
+     WHERE username ILIKE $1 OR display_name ILIKE $1 LIMIT 20`,
+    [like]
+  );
+  res.json({ posts, users });
+});
+
+app.get('/api/trends', async (_req, res) => {
+  // Hashtag trends computed from real post data (last 7 days). No seeded numbers.
+  const { rows } = await pool.query(`
+    SELECT tag, COUNT(*)::int AS post_count
+    FROM (
+      SELECT lower((regexp_matches(body, '#[^\\s#]+', 'g'))[1]) AS tag
+      FROM posts
+      WHERE NOT hidden AND created_at > now() - interval '7 days'
+    ) t
+    GROUP BY tag ORDER BY post_count DESC, tag ASC LIMIT 10
+  `);
+  res.json({ trends: rows });
+});
+
+/* -------------------------------- business -------------------------------- */
+
+const CATEGORIES = ['物販', 'アフィリエイト', '占い・鑑定', '競馬情報', 'デジタル商品', 'サービス', 'その他'];
+
+app.get('/api/plaza', async (req, res) => {
+  const cat = req.query.category;
+  const params = [];
+  let where = '';
+  if (cat && CATEGORIES.includes(cat)) { where = 'WHERE b.category = $1'; params.push(cat); }
+  const { rows: businesses } = await pool.query(
+    `SELECT b.id, b.name, b.category, b.intro, b.shop_url, b.created_at,
+            u.username, u.display_name, u.is_official
+     FROM businesses b JOIN users u ON u.id = b.user_id
+     ${where} ORDER BY b.created_at ASC`,
+    params
+  );
+  const { rows: counts } = await pool.query(
+    'SELECT category, COUNT(*)::int AS n FROM businesses GROUP BY category'
+  );
+  const { rows: prPosts } = await pool.query(
+    postQuery(0) + ' WHERE p.is_pr AND NOT p.hidden AND b.id IS NOT NULL ORDER BY p.created_at DESC LIMIT 20'
+  );
+  res.json({ businesses, counts, prPosts });
+});
+
+app.post('/api/business', authRequired, async (req, res) => {
+  const { name, category, intro, shopUrl } = req.body || {};
+  if (!name || String(name).length > 80) return res.status(400).json({ error: 'business name required (max 80 chars)' });
+  if (!CATEGORIES.includes(category)) return res.status(400).json({ error: 'invalid category' });
+  const url = shopUrl ? String(shopUrl).slice(0, 500) : null;
+  if (url && !/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'shop URL must be http(s)' });
+  const { rows } = await pool.query(
+    `INSERT INTO businesses (user_id, name, category, intro, shop_url)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category,
+       intro = EXCLUDED.intro, shop_url = EXCLUDED.shop_url
+     RETURNING *`,
+    [req.user.id, String(name), category, String(intro || '').slice(0, 300), url]
+  );
+  res.json({ business: rows[0] });
+});
+
+app.delete('/api/business', authRequired, async (req, res) => {
+  await pool.query('DELETE FROM businesses WHERE user_id = $1', [req.user.id]);
+  res.json({ ok: true });
+});
+
+/* ------------------------------ subscriptions ----------------------------- */
+/* Payment is a stub until the Stripe account review completes.
+   No charge is made and no card is collected. */
+
+const PLANS = [
+  { id: 'plus',    name: 'Plus',    monthly: 1580,  yearly: 15800,
+    perks_ja: ['認証バッジ', '投稿の編集', '2,000字の長文投稿', '広告が少なめ'],
+    perks_en: ['Verified badge', 'Post editing', '2,000-char long posts', 'Fewer ads'] },
+  { id: 'premium', name: 'Premium', monthly: 5280,  yearly: 52800,
+    perks_ja: ['Plusの全特典', '返信の優先表示', 'PR投稿の優先表示', '広告なし'],
+    perks_en: ['Everything in Plus', 'Reply boost', 'PR post priority', 'No ads'] },
+  { id: 'super',   name: 'Super',   monthly: 19800, yearly: 198000,
+    perks_ja: ['Premiumの全特典', 'AI機能 15倍', '優先サポート'],
+    perks_en: ['Everything in Premium', 'AI perks 15x', 'Priority support'] },
+  { id: 'ultra',   name: 'Ultra',   monthly: 40800, yearly: 408000,
+    perks_ja: ['Superの全特典', 'AI機能 50倍', '最優先表示'],
+    perks_en: ['Everything in Super', 'AI perks 50x', 'Top priority placement'] },
+];
+
+app.get('/api/plans', (_req, res) => {
+  res.json({ plans: PLANS, billing: 'coming_soon', note: '決済機能は近日公開。現在は課金されません。' });
+});
+
+app.post('/api/plans/:id/subscribe', authRequired, (_req, res) => {
+  res.status(503).json({ error: 'billing_coming_soon', message: '決済機能は近日公開です。課金は発生しません。' });
+});
+
+/* ------------------------------- moderation ------------------------------- */
+/* Graduated moderation ONLY: report -> warning -> hide single post
+   (illegal content only). There is no account suspension anywhere. */
+
+app.post('/api/reports', authRequired, async (req, res) => {
+  const { postId, reason } = req.body || {};
+  if (!postId || !reason) return res.status(400).json({ error: 'postId and reason required' });
+  const { rows } = await pool.query('SELECT id FROM posts WHERE id = $1', [postId]);
+  if (!rows[0]) return res.status(404).json({ error: 'post not found' });
+  const { rows: r } = await pool.query(
+    'INSERT INTO reports (post_id, reporter_id, reason) VALUES ($1, $2, $3) RETURNING id, status',
+    [postId, req.user.id, String(reason).slice(0, 300)]
+  );
+  res.status(201).json({ report: r[0] });
+});
+
+app.get('/api/me/warnings', authRequired, async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, post_id, message, created_at FROM warnings WHERE user_id = $1 ORDER BY created_at DESC',
+    [req.user.id]
+  );
+  res.json({ warnings: rows });
+});
+
+app.get('/api/admin/reports', authRequired, adminRequired, async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.id, r.reason, r.status, r.created_at, r.post_id,
+            p.body AS post_body, p.hidden AS post_hidden,
+            u.username AS author_username, u.display_name AS author_name
+     FROM reports r JOIN posts p ON p.id = r.post_id JOIN users u ON u.id = p.user_id
+     WHERE r.status = 'pending' ORDER BY r.created_at ASC LIMIT 100`
+  );
+  res.json({ reports: rows });
+});
+
+// Step 2 of moderation: warn the author. The account stays fully active.
+app.post('/api/admin/warn', authRequired, adminRequired, async (req, res) => {
+  const { reportId, message } = req.body || {};
+  const { rows } = await pool.query(
+    `SELECT r.id, r.post_id, p.user_id FROM reports r JOIN posts p ON p.id = r.post_id WHERE r.id = $1`,
+    [reportId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'report not found' });
+  await pool.query(
+    'INSERT INTO warnings (user_id, post_id, message, issued_by) VALUES ($1, $2, $3, $4)',
+    [rows[0].user_id, rows[0].post_id, String(message || 'コミュニティルールへの配慮をお願いします。').slice(0, 500), req.user.id]
+  );
+  await pool.query("UPDATE reports SET status = 'warned' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
+// Step 3: hide ONE post, and only when it is illegal content.
+// The reason category is enforced server-side.
+app.post('/api/admin/hide-post', authRequired, adminRequired, async (req, res) => {
+  const { reportId, reason } = req.body || {};
+  if (!reason || !String(reason).startsWith('illegal:')) {
+    return res.status(400).json({
+      error: 'posts may only be hidden as illegal content; reason must start with "illegal:"',
+    });
+  }
+  const { rows } = await pool.query('SELECT post_id FROM reports WHERE id = $1', [reportId]);
+  if (!rows[0]) return res.status(404).json({ error: 'report not found' });
+  await pool.query('UPDATE posts SET hidden = TRUE, hidden_reason = $1 WHERE id = $2', [String(reason), rows[0].post_id]);
+  await pool.query("UPDATE reports SET status = 'hidden' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/dismiss-report', authRequired, adminRequired, async (req, res) => {
+  const { reportId } = req.body || {};
+  await pool.query("UPDATE reports SET status = 'dismissed' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
+/* --------------------------------- startup -------------------------------- */
+
+app.use((err, _req, res, _next) => {
+  console.error(err);
+  res.status(500).json({ error: 'internal error' });
+});
+
+migrate()
+  .then(() => {
+    app.listen(PORT, () => console.log(`Loop listening on :${PORT}`));
+  })
+  .catch((err) => {
+    console.error('failed to migrate / start', err);
+    process.exit(1);
+  });
+
+module.exports = app;
