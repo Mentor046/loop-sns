@@ -65,6 +65,22 @@
   footer{max-width:1080px;margin:0 auto;padding:1rem;color:var(--muted);font-size:.85rem}
   .warn{background:#fff8e1;border:1px solid #e6c87a;border-radius:10px;padding:.6rem .8rem;margin-bottom:.5rem}
   .hidden{display:none}
+  .sched{font-size:.68rem;background:#eef4ee;border:1px solid var(--green);color:var(--green);border-radius:6px;padding:.1rem .4rem;font-weight:700}
+  .media-grid{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin:.45rem 0}
+  .media-grid img{width:100%;height:100%;max-height:320px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+  .media-grid.single{grid-template-columns:1fr}
+  .thumbs{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+  .thumb{position:relative;width:76px;height:76px}
+  .thumb img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+  .thumb button{position:absolute;top:-6px;right:-6px;background:#c0392b;color:#fff;border:none;border-radius:999px;width:20px;height:20px;cursor:pointer;line-height:1}
+  .poll{border:1px solid var(--line);border-radius:10px;padding:.6rem .7rem;margin:.45rem 0}
+  .poll .opt{position:relative;display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:.45rem .6rem;margin:.3rem 0;cursor:pointer;overflow:hidden;font:inherit}
+  .poll .opt.static{cursor:default}
+  .poll .bar{position:absolute;inset:0;background:#eef4ee;width:0}
+  .poll .olabel{position:relative;font-weight:600}
+  .poll .opct{position:relative;float:right;color:var(--muted)}
+  .poll .mine{outline:2px solid var(--green)}
+  .optinput{margin-bottom:.4rem}
 </style>
 </head>
 <body>
@@ -74,6 +90,7 @@
     <nav class="main">
       <button data-view="home" class="active" data-i18n="nav_home">ホーム</button>
       <button data-view="free" data-i18n="nav_free">フリーブース</button>
+      <button data-view="special" data-i18n="nav_special">専用ブース</button>
       <button data-view="plaza" data-i18n="nav_plaza">ビジネス広場</button>
       <button data-view="plans" data-i18n="nav_plans">プレミアム</button>
     </nav>
@@ -130,6 +147,44 @@
         <div class="err" id="boothErr"></div>
       </div>
       <div class="card" id="boothFeed"></div>
+    </div>
+
+    <!-- SPECIAL BOOTH -->
+    <div id="view-special" class="hidden">
+      <div class="card">
+        <h2 data-i18n="special_title">専用ブース</h2>
+        <p class="muted" data-i18n="special_sub">写真やGIFを中心に投稿できるメディア専用ブースです。投票と予約投稿も使えます。利用は無料です。</p>
+        <textarea id="spBody" maxlength="2000" data-i18n-ph="special_ph" placeholder="写真と一緒にひとこと（画像だけでも投稿できます）"></textarea>
+        <div class="row" style="margin-top:.5rem">
+          <label class="btn sub" for="spFiles" style="cursor:pointer">📷 <span data-i18n="add_images">画像を追加</span></label>
+          <input type="file" id="spFiles" accept="image/jpeg,image/png,image/gif,image/webp" multiple class="hidden">
+          <span class="muted" data-i18n="img_note">最大4枚・1枚5MBまで（写真 / GIF）</span>
+        </div>
+        <div class="thumbs" id="spThumbs"></div>
+        <div style="margin-top:.6rem">
+          <label class="muted"><input type="checkbox" id="spPollOn"> <span data-i18n="add_poll">投票を追加</span></label>
+          <div id="spPollFields" class="hidden" style="margin-top:.4rem">
+            <div id="spPollOptions"></div>
+            <button class="btn sub" id="spPollAdd" data-i18n="add_option">選択肢を追加</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top:.6rem">
+          <label class="muted"><span data-i18n="schedule_label">予約投稿（任意）</span>
+            <input type="datetime-local" id="spWhen" style="width:auto"></label>
+        </div>
+        <div class="row" style="margin-top:.5rem">
+          <input type="url" id="spLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
+          <input type="text" id="spPrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
+        </div>
+        <div class="row" style="margin-top:.5rem">
+          <label class="muted"><input type="checkbox" id="spPr"> <span data-i18n="pr_label">広告・PR投稿</span></label>
+          <span class="muted" id="spCount">0 / 500</span>
+          <div class="spacer"></div>
+          <button class="btn" id="spPostBtn" data-i18n="post_btn">投稿する</button>
+        </div>
+        <div class="err" id="spErr"></div>
+      </div>
+      <div class="card" id="spFeed"></div>
     </div>
 
     <!-- PROFILE -->
@@ -310,9 +365,15 @@
 'use strict';
 /* ------------------------------- i18n ---------------------------------- */
 const I18N = {
-  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
     booth_title:'フリーブース', booth_sub:'誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。利用は無料です。',
     booth_ph:'ブースに書き込む',
+    special_title:'専用ブース', special_sub:'写真やGIFを中心に投稿できるメディア専用ブースです。投票と予約投稿も使えます。利用は無料です。',
+    special_ph:'写真と一緒にひとこと（画像だけでも投稿できます）',
+    add_images:'画像を追加', img_note:'最大4枚・1枚5MBまで（写真 / GIF）',
+    add_poll:'投票を追加', add_option:'選択肢を追加', poll_option_ph:'選択肢',
+    schedule_label:'予約投稿（任意）', scheduled:'予約中', votes_unit:'票',
+    img_too_big:'画像は1枚5MBまでです', img_type:'対応形式は jpeg / png / gif / webp です',
     reco_title:'おすすめのユーザー', reco_all:'すべて', reco_celeb:'著名人', shared:'共通の興味',
     matches:'件一致', celebrity:'著名人', followers:'フォロワー',
     account_type:'アカウント種別', type_general:'一般', type_celebrity:'著名人（芸能人・スポーツ選手・クリエイター等）',
@@ -343,9 +404,15 @@ const I18N = {
     need_login:'ログインが必要です', no_posts:'投稿がありません', no_warnings:'お知らせはありません',
     official:'公式', posts_unit:'件の投稿', edit_profile:'プロフィールを編集', bio_ph:'自己紹介',
     to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
-  en: { nav_home:'Home', nav_free:'Free Booth', nav_plaza:'Business Plaza', nav_plans:'Premium',
+  en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_plaza:'Business Plaza', nav_plans:'Premium',
     booth_title:'Free Booth', booth_sub:'A public board anyone can use for free. Posts are shown to everyone regardless of follows, and everyone can reply.',
     booth_ph:'Post to the booth',
+    special_title:'Special Booth', special_sub:'A media booth for photos and GIFs, with polls and scheduled posts. Free to use.',
+    special_ph:'Say something with your photo (images alone are fine too)',
+    add_images:'Add images', img_note:'Up to 4 images, 5MB each (photos / GIF)',
+    add_poll:'Add a poll', add_option:'Add an option', poll_option_ph:'Option',
+    schedule_label:'Schedule this post (optional)', scheduled:'Scheduled', votes_unit:'votes',
+    img_too_big:'Each image must be at most 5MB', img_type:'Supported formats: jpeg / png / gif / webp',
     reco_title:'Recommended users', reco_all:'All', reco_celeb:'Public figures', shared:'Shared interests',
     matches:'in common', celebrity:'Public figure', followers:'followers',
     account_type:'Account type', type_general:'General', type_celebrity:'Public figure (entertainer, athlete, creator, etc.)',
@@ -433,7 +500,7 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 
 
 /* ------------------------------- views --------------------------------- */
 function show(view) {
-  ['home','free','profile','post','plaza','plans','warnings'].forEach(v => {
+  ['home','free','special','profile','post','plaza','plans','warnings'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('nav.main button').forEach(b => {
@@ -441,6 +508,7 @@ function show(view) {
   });
   if (view === 'home') loadTimeline(currentTl);
   if (view === 'free') loadBooth();
+  if (view === 'special') loadSpecial();
   if (view === 'plaza') loadPlaza();
   if (view === 'plans') loadPlans();
   if (view === 'warnings') loadWarnings();
@@ -449,16 +517,38 @@ document.querySelectorAll('nav.main button').forEach(b => b.addEventListener('cl
 document.getElementById('myWarningsLink').addEventListener('click', (e) => { e.preventDefault(); if (!me) return openAuth('login'); show('warnings'); });
 
 /* ------------------------------- posts --------------------------------- */
+function pollHtml(p) {
+  const poll = p.poll;
+  if (!poll) return '';
+  const total = poll.total || 0;
+  const voted = poll.my_vote !== null && poll.my_vote !== undefined;
+  const opts = poll.options.map((label, i) => {
+    const n = (poll.counts && poll.counts[i]) || 0;
+    const pct = total ? Math.round((n / total) * 100) : 0;
+    const cls = voted && poll.my_vote === i ? ' mine' : '';
+    const inner = `<span class="bar" style="width:${voted || !me ? pct : 0}%"></span>` +
+      `<span class="olabel">${esc(label)}</span><span class="opct">${voted || !me ? pct + '%' : ''}</span>`;
+    if (voted || !me) return `<div class="opt static${cls}">${inner}</div>`;
+    return `<button class="opt" data-vote="${i}">${inner}</button>`;
+  }).join('');
+  return `<div class="poll">${opts}<div class="muted">${total} ${t('votes_unit')}</div></div>`;
+}
 function postHtml(p) {
   const biz = p.business_name ? `<span class="bizchip" data-user="${esc(p.username)}">${esc(p.business_name)} ・ ${esc(p.business_category || '')}</span>` : '';
+  const scheduled = p.publish_at && new Date(p.publish_at) > new Date()
+    ? `<span class="sched">${t('scheduled')} ・ ${fmtTime(p.publish_at)}</span>` : '';
+  const media = (p.media && p.media.length)
+    ? `<div class="media-grid ${p.media.length === 1 ? 'single' : ''}">${p.media.map(m => `<img src="/api/media/${m.id}" alt="" loading="lazy">`).join('')}</div>` : '';
   return `<div class="post" data-id="${p.id}">
     <div class="phead">
       <span class="pname" data-user="${esc(p.username)}" style="cursor:pointer">${esc(p.display_name)}</span>
       ${p.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(p)}
-      <span class="phandle">@${esc(p.username)}</span>${biz}
+      <span class="phandle">@${esc(p.username)}</span>${biz}${scheduled}
       <span class="ptime">${fmtTime(p.created_at)}</span>
     </div>
-    <div class="pbody">${p.is_pr ? '<span class="pr">PR</span> ' : ''}${esc(p.body)}</div>
+    ${p.body ? `<div class="pbody">${p.is_pr ? '<span class="pr">PR</span> ' : ''}${esc(p.body)}</div>` : (p.is_pr ? '<div class="pbody"><span class="pr">PR</span></div>' : '')}
+    ${media}
+    ${pollHtml(p)}
     ${p.link_url ? `<a class="plink" href="${esc(p.link_url)}" target="_blank" rel="noopener">${p.price_text ? `<span class="price">${esc(p.price_text)}</span> ・ ` : ''}${esc(p.link_url)}</a>` : (p.price_text ? `<div class="price">${esc(p.price_text)}</div>` : '')}
     <div class="actions">
       <button data-act="reply">💬 ${p.reply_count}</button>
@@ -471,9 +561,22 @@ function postHtml(p) {
   </div>`;
 }
 function bindPosts(container) {
-  container.querySelectorAll('.post').forEach(el => {
+  container.querySelectorAll('.post').forEach(bindPostEl);
+}
+function bindPostEl(el) {
     const id = el.dataset.id;
     el.querySelectorAll('[data-user]').forEach(n => n.addEventListener('click', () => openProfile(n.dataset.user)));
+    el.querySelectorAll('[data-vote]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!me) return openAuth('login');
+      try {
+        const r = await api('POST', `/api/posts/${id}/vote`, { optionIndex: Number(btn.dataset.vote) });
+        const tmp = document.createElement('div');
+        tmp.innerHTML = postHtml(r.post);
+        const fresh = tmp.firstElementChild;
+        el.replaceWith(fresh);
+        bindPostEl(fresh);
+      } catch (e) { alert(e.message); }
+    }));
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', async () => {
       const act = btn.dataset.act;
       if (act === 'reply') return openPost(id);
@@ -486,7 +589,6 @@ function bindPosts(container) {
         btn.lastChild.textContent = ' ' + r.count;
       } catch (e) { alert(e.message); }
     }));
-  });
 }
 async function loadTimeline(kind) {
   currentTl = kind;
@@ -556,6 +658,102 @@ document.getElementById('boothPostBtn').addEventListener('click', async () => {
     document.getElementById('boothPrice').value = ''; document.getElementById('boothPr').checked = false;
     document.getElementById('boothCount').textContent = '0 / 500';
     loadBooth();
+  } catch (e) { err.textContent = e.message; }
+});
+
+/* ---------------------------- special booth ------------------------------ */
+async function loadSpecial() {
+  const feed = document.getElementById('spFeed');
+  feed.innerHTML = '<span class="muted">…</span>';
+  try {
+    const data = await api('GET', '/api/timeline/special');
+    feed.innerHTML = data.posts.length ? data.posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindPosts(feed);
+  } catch (e) { feed.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+const spBody = document.getElementById('spBody');
+spBody.addEventListener('input', () => {
+  document.getElementById('spCount').textContent = spBody.value.length + ' / 500';
+});
+/* Pending attachments: [{ mime, data(base64), url(object URL for preview) }] */
+let spMedia = [];
+const SP_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+function renderSpThumbs() {
+  const box = document.getElementById('spThumbs');
+  box.innerHTML = spMedia.map((m, i) =>
+    `<span class="thumb"><img src="${m.url}" alt=""><button type="button" data-rm="${i}">✕</button></span>`).join('');
+  box.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
+    URL.revokeObjectURL(spMedia[Number(b.dataset.rm)].url);
+    spMedia.splice(Number(b.dataset.rm), 1);
+    renderSpThumbs();
+  }));
+}
+document.getElementById('spFiles').addEventListener('change', (e) => {
+  const err = document.getElementById('spErr'); err.textContent = '';
+  for (const f of e.target.files) {
+    if (spMedia.length >= 4) break;
+    if (!SP_TYPES.includes(f.type)) { err.textContent = t('img_type'); continue; }
+    if (f.size > 5 * 1024 * 1024) { err.textContent = t('img_too_big'); continue; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      spMedia.push({ mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), url: URL.createObjectURL(f) });
+      renderSpThumbs();
+    };
+    reader.readAsDataURL(f);
+  }
+  e.target.value = '';
+});
+/* Poll builder: starts with 2 option inputs, can grow to 4. */
+function spPollOptionInput() {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'optinput spPollOpt';
+  input.maxLength = 50;
+  input.placeholder = t('poll_option_ph');
+  return input;
+}
+const spPollOptions = document.getElementById('spPollOptions');
+spPollOptions.appendChild(spPollOptionInput());
+spPollOptions.appendChild(spPollOptionInput());
+document.getElementById('spPollAdd').addEventListener('click', () => {
+  if (spPollOptions.querySelectorAll('.spPollOpt').length < 4) {
+    spPollOptions.appendChild(spPollOptionInput());
+  }
+});
+document.getElementById('spPollOn').addEventListener('change', (e) => {
+  document.getElementById('spPollFields').classList.toggle('hidden', !e.target.checked);
+});
+document.getElementById('spPostBtn').addEventListener('click', async () => {
+  const err = document.getElementById('spErr'); err.textContent = '';
+  if (!me) return openAuth('login');
+  try {
+    const whenVal = document.getElementById('spWhen').value;
+    const payload = {
+      body: spBody.value,
+      linkUrl: document.getElementById('spLink').value || undefined,
+      priceText: document.getElementById('spPrice').value || undefined,
+      isPr: document.getElementById('spPr').checked,
+      board: 'special',
+      media: spMedia.map(m => ({ mime: m.mime, data: m.data })),
+    };
+    if (document.getElementById('spPollOn').checked) {
+      payload.poll = { options: [...spPollOptions.querySelectorAll('.spPollOpt')].map(i => i.value) };
+    }
+    if (whenVal) payload.publishAt = new Date(whenVal).toISOString();
+    await api('POST', '/api/posts', payload);
+    spBody.value = ''; document.getElementById('spLink').value = '';
+    document.getElementById('spPrice').value = ''; document.getElementById('spPr').checked = false;
+    document.getElementById('spWhen').value = '';
+    document.getElementById('spCount').textContent = '0 / 500';
+    spMedia.forEach(m => URL.revokeObjectURL(m.url));
+    spMedia = []; renderSpThumbs();
+    document.getElementById('spPollOn').checked = false;
+    document.getElementById('spPollFields').classList.add('hidden');
+    spPollOptions.innerHTML = '';
+    spPollOptions.appendChild(spPollOptionInput());
+    spPollOptions.appendChild(spPollOptionInput());
+    loadSpecial();
   } catch (e) { err.textContent = e.message; }
 });
 
