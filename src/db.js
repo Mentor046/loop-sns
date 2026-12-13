@@ -144,6 +144,32 @@ CREATE TABLE IF NOT EXISTS poll_votes (
   PRIMARY KEY (poll_id, user_id)
 );
 
+-- Artist catalog (paid listing): independent artists register their own
+-- tracks, granting Loop a licence to attach and stream them in posts.
+-- A track becomes attachable only when status = 'active' (payment
+-- confirmed / admin approved). The audio and artwork bytes live in the
+-- media table as rows with post_id NULL; they are served only through
+-- the track endpoints, which enforce the status.
+CREATE TABLE IF NOT EXISTS tracks (
+  id               SERIAL PRIMARY KEY,
+  owner_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title            TEXT NOT NULL,
+  artist           TEXT NOT NULL,
+  genre            TEXT,
+  -- What kind of audio content this is: a song, a voice / audio piece
+  -- (cheering messages, theme voices, ... by artists and public figures
+  -- alike), or anything else.
+  category         TEXT NOT NULL DEFAULT 'music'
+                     CHECK (category IN ('music','voice','other')),
+  media_id         INTEGER REFERENCES media(id) ON DELETE SET NULL,
+  artwork_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
+  -- When the artist ticked the rights/licence consent at registration.
+  consent_at       TIMESTAMPTZ,
+  status           TEXT NOT NULL DEFAULT 'pending_payment'
+                     CHECK (status IN ('pending_payment','active','hidden','deleted')),
+  created_at       TIMESTAMPTZ DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_parent ON posts (parent_id);
@@ -168,6 +194,17 @@ ALTER TABLE media DROP CONSTRAINT IF EXISTS media_kind_check;
 ALTER TABLE media ADD CONSTRAINT media_kind_check CHECK (kind IN ('image','audio'));
 CREATE INDEX IF NOT EXISTS idx_media_post ON media (post_id, id);
 CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id);
+-- Track audio / artwork rows are not attached to a post, so media.post_id
+-- must accept NULL (post attachments keep a real post_id as before).
+ALTER TABLE media ALTER COLUMN post_id DROP NOT NULL;
+-- A library track attached to a post is stored as JSON:
+-- {type:'library', trackId, title, artist, artwork}.
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS music JSONB;
+ALTER TABLE tracks ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'music';
+ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_category_check;
+ALTER TABLE tracks ADD CONSTRAINT tracks_category_check CHECK (category IN ('music','voice','other'));
+CREATE INDEX IF NOT EXISTS idx_tracks_status ON tracks (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tracks_owner ON tracks (owner_id, created_at DESC);
 `;
 
 async function migrate() {
