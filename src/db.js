@@ -170,6 +170,20 @@ CREATE TABLE IF NOT EXISTS tracks (
   created_at       TIMESTAMPTZ DEFAULT now()
 );
 
+-- Direct chat (1-to-1) between friends (mutual follows). Free for
+-- friends. Read state lives on the message row (read_at). Chat content
+-- is never inspected or moderated; the no-freeze policy applies here
+-- exactly as everywhere else.
+CREATE TABLE IF NOT EXISTS messages (
+  id           SERIAL PRIMARY KEY,
+  sender_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body         TEXT NOT NULL CHECK (char_length(body) <= 2000),
+  read_at      TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ DEFAULT now(),
+  CHECK (sender_id <> recipient_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_parent ON posts (parent_id);
@@ -205,6 +219,9 @@ ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_category_check;
 ALTER TABLE tracks ADD CONSTRAINT tracks_category_check CHECK (category IN ('music','voice','other'));
 CREATE INDEX IF NOT EXISTS idx_tracks_status ON tracks (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tracks_owner ON tracks (owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages (sender_id, recipient_id, id);
+CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages (recipient_id, sender_id, id);
+CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (recipient_id, read_at);
 `;
 
 async function migrate() {
