@@ -101,6 +101,25 @@
   .thumb img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
   .thumb button{position:absolute;top:-6px;right:-6px;background:#c0392b;color:#fff;border:none;border-radius:999px;width:20px;height:20px;cursor:pointer;line-height:1}
   .paudio{width:100%;margin:.45rem 0}
+  .pvideo{width:100%;max-height:480px;background:#000;border-radius:10px;margin:.45rem 0}
+  .vchip{display:inline-flex;align-items:center;gap:.5rem;margin-top:.5rem}
+  /* TikTok-style vertical video feed */
+  .vfeed{display:flex;flex-direction:column;gap:1.2rem}
+  .vitem{border:1px solid var(--line);border-radius:14px;padding:.7rem;background:#fff}
+  .vwrap{position:relative;border-radius:12px;overflow:hidden;background:#000}
+  .vwrap video{width:100%;height:min(76vh,700px);object-fit:contain;display:block;background:#000}
+  .vinfo{position:absolute;left:.7rem;bottom:.7rem;right:4.8rem;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.85);pointer-events:none}
+  .vinfo .pbody{color:#fff;margin:.25rem 0 0}
+  .vinfo .phandle{color:#e8e8e8}
+  .vlink{display:inline-block;background:rgba(255,255,255,.93);color:var(--green);border-radius:8px;padding:.25rem .55rem;margin-top:.4rem;word-break:break-all;font-size:.82rem;pointer-events:auto;text-shadow:none}
+  .vside{position:absolute;right:.5rem;bottom:.7rem;display:flex;flex-direction:column;gap:.55rem}
+  .vside button{width:47px;height:47px;border-radius:50%;border:none;background:rgba(0,0,0,.45);color:#fff;font-size:1.05rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;padding:0}
+  .vside button .vcount{font-size:.62rem}
+  .vside button.on{background:var(--pink)}
+  .sharelink{width:100%;padding:.55rem;border:1px solid var(--line);border-radius:10px;font:inherit;background:#f9f9f4}
+  .sharebtns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}
+  .sharebtns a,.sharebtns button{display:inline-flex;align-items:center;gap:.35rem;border:1px solid var(--line);background:#fff;border-radius:999px;padding:.5rem .95rem;cursor:pointer;font-size:.92rem;color:#222;text-decoration:none}
+  .sharebtns a:hover,.sharebtns button:hover{border-color:var(--pink);color:var(--pink)}
   .achip{display:inline-flex;align-items:center;gap:.5rem;border:1px solid var(--line);border-radius:999px;padding:.35rem .7rem;background:#f9f9f4;font-size:.88rem;max-width:100%}
   .achip .aname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .achip button{background:#c0392b;color:#fff;border:none;border-radius:999px;width:20px;height:20px;cursor:pointer;line-height:1;flex:none}
@@ -149,6 +168,7 @@
     <button data-view="home">🏠 <span data-i18n="nav_home">ホーム</span></button>
     <button data-view="free">💬 <span data-i18n="nav_free">フリーブース</span></button>
     <button data-view="special">📷 <span data-i18n="nav_special">専用ブース</span></button>
+    <button data-view="videos">🎬 <span data-i18n="nav_videos">動画</span></button>
     <button data-view="plaza">🏢 <span data-i18n="nav_plaza">ビジネス広場</span></button>
     <button data-view="plans">💎 <span data-i18n="nav_plans">プレミアム</span></button>
     <button data-view="tracks">🎵 <span data-i18n="nav_tracks">楽曲・音声を登録</span></button>
@@ -176,12 +196,15 @@
         <div class="row" style="margin-top:.5rem">
           <label class="btn sub" for="composeFiles" style="cursor:pointer">📷 <span data-i18n="add_images">画像を追加</span></label>
           <input type="file" id="composeFiles" accept="image/*" multiple class="hidden">
+          <label class="btn sub" for="composeVideo" style="cursor:pointer">🎬 <span data-i18n="add_video">動画を追加</span></label>
+          <input type="file" id="composeVideo" accept="video/*" class="hidden">
           <button type="button" class="btn sub" data-music-open="compose">🎵 <span data-i18n="add_music">音楽を追加</span></button>
           <input type="file" id="composeAudio" accept="audio/*" class="hidden">
         </div>
         <div class="thumbs" id="composeThumbs"></div>
+        <div id="composeVideoChip"></div>
         <div id="composeAudioChip"></div>
-        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
+        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／動画は1本・50MBまで（mp4 / webm / mov、画像とは同時不可）／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
         <div class="row" style="margin-top:.5rem">
           <input type="url" id="composeLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
           <input type="text" id="composePrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
@@ -213,12 +236,15 @@
         <div class="row" style="margin-top:.5rem">
           <label class="btn sub" for="boothFiles" style="cursor:pointer">📷 <span data-i18n="add_images">画像を追加</span></label>
           <input type="file" id="boothFiles" accept="image/*" multiple class="hidden">
+          <label class="btn sub" for="boothVideo" style="cursor:pointer">🎬 <span data-i18n="add_video">動画を追加</span></label>
+          <input type="file" id="boothVideo" accept="video/*" class="hidden">
           <button type="button" class="btn sub" data-music-open="booth">🎵 <span data-i18n="add_music">音楽を追加</span></button>
           <input type="file" id="boothAudio" accept="audio/*" class="hidden">
         </div>
         <div class="thumbs" id="boothThumbs"></div>
+        <div id="boothVideoChip"></div>
         <div id="boothAudioChip"></div>
-        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
+        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／動画は1本・50MBまで（mp4 / webm / mov、画像とは同時不可）／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
         <div class="row" style="margin-top:.5rem">
           <input type="url" id="boothLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
           <input type="text" id="boothPrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
@@ -238,17 +264,20 @@
     <div id="view-special" class="hidden">
       <div class="card">
         <h2 data-i18n="special_title">専用ブース</h2>
-        <p class="muted" data-i18n="special_sub">写真やGIFを中心に投稿できるメディア専用ブースです。持ち込みの音楽ファイルも付けられます。投票と予約投稿も使えます。利用は無料です。</p>
+        <p class="muted" data-i18n="special_sub">写真やGIF、動画を中心に投稿できるメディア専用ブースです。持ち込みの音楽ファイルも付けられます。投票と予約投稿も使えます。利用は無料です。</p>
         <textarea id="spBody" maxlength="2000" data-i18n-ph="special_ph" placeholder="写真と一緒にひとこと（画像だけでも投稿できます）"></textarea>
         <div class="row" style="margin-top:.5rem">
           <label class="btn sub" for="spFiles" style="cursor:pointer">📷 <span data-i18n="add_images">画像を追加</span></label>
           <input type="file" id="spFiles" accept="image/jpeg,image/png,image/gif,image/webp" multiple class="hidden">
+          <label class="btn sub" for="spVideo" style="cursor:pointer">🎬 <span data-i18n="add_video">動画を追加</span></label>
+          <input type="file" id="spVideo" accept="video/*" class="hidden">
           <button type="button" class="btn sub" data-music-open="sp">🎵 <span data-i18n="add_music">音楽を追加</span></button>
           <input type="file" id="spAudio" accept="audio/*" class="hidden">
         </div>
         <div class="thumbs" id="spThumbs"></div>
+        <div id="spVideoChip"></div>
         <div id="spAudioChip"></div>
-        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
+        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／動画は1本・50MBまで（mp4 / webm / mov、画像とは同時不可）／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
         <div style="margin-top:.6rem">
           <label class="muted"><input type="checkbox" id="spPollOn"> <span data-i18n="add_poll">投票を追加</span></label>
           <div id="spPollFields" class="hidden" style="margin-top:.4rem">
@@ -273,6 +302,11 @@
         <div class="err" id="spErr"></div>
       </div>
       <div class="card" id="spFeed"></div>
+    </div>
+
+    <!-- VIDEOS (TikTok-style vertical feed) -->
+    <div id="view-videos" class="hidden">
+      <div class="vfeed" id="videoFeed"></div>
     </div>
 
     <!-- PROFILE -->
@@ -539,6 +573,22 @@
   </div>
 </div>
 
+<!-- SHARE MODAL -->
+<div class="modal" id="shareModal">
+  <div class="box">
+    <h2 data-i18n="share_title">投稿をシェア</h2>
+    <input type="text" class="sharelink" id="shareLink" readonly>
+    <div class="sharebtns">
+      <a id="shareX" href="#" target="_blank" rel="noopener">𝕏 X</a>
+      <a id="shareThreads" href="#" target="_blank" rel="noopener">🧵 Threads</a>
+      <a id="shareLine" href="#" target="_blank" rel="noopener">💬 LINE</a>
+      <button type="button" id="shareCopy">🔗 <span data-i18n="copy_link">リンクをコピー</span></button>
+    </div>
+    <div class="row" style="margin-top:.7rem"><div class="spacer"></div>
+      <button class="btn sub" id="shareCancel" data-i18n="cancel">キャンセル</button></div>
+  </div>
+</div>
+
 <!-- REPORT MODAL -->
 <div class="modal" id="reportModal">
   <div class="box">
@@ -557,14 +607,17 @@
 'use strict';
 /* ------------------------------- i18n ---------------------------------- */
 const I18N = {
-  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_videos:'動画', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+    add_video:'動画を追加', video_too_big:'動画は50MBまでです', video_type:'対応形式は mp4 / webm / mov です',
+    video_images_excl:'動画と画像は同時に付けられません', share:'シェア', share_title:'投稿をシェア',
+    copy_link:'リンクをコピー', copied:'コピーしました', no_videos:'動画の投稿はまだありません',
     friend_search:'友達検索', profile:'プロフィール', legal:'法定ページ',
     booth_title:'フリーブース', booth_sub:'誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。画像と音楽も付けられます。利用は無料です。',
     booth_ph:'ブースに書き込む',
-    special_title:'専用ブース', special_sub:'写真やGIFを中心に投稿できるメディア専用ブースです。持ち込みの音楽ファイルも付けられます。投票と予約投稿も使えます。利用は無料です。',
+    special_title:'専用ブース', special_sub:'写真やGIF、動画を中心に投稿できるメディア専用ブースです。持ち込みの音楽ファイルも付けられます。投票と予約投稿も使えます。利用は無料です。',
     special_ph:'写真と一緒にひとこと（画像だけでも投稿できます）',
     add_images:'画像を追加', img_note:'最大4枚・1枚5MBまで（写真 / GIF）',
-    add_music:'音楽を追加', attach_note:'画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）',
+    add_music:'音楽を追加', attach_note:'画像は最大4枚・1枚5MBまで／動画は1本・50MBまで（mp4 / webm / mov、画像とは同時不可）／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）',
     nav_tracks:'楽曲・音声を登録', loop_library:'Loopライブラリ', track_unavailable:'この楽曲・音声は現在利用できません',
     music_tab_library:'Loopライブラリ', music_tab_file:'ファイルを持ち込む', music_search_ph:'タイトル・アーティストで検索',
     music_file_sub:'自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。',
@@ -618,14 +671,17 @@ const I18N = {
     need_login:'ログインが必要です', no_posts:'投稿がありません', no_warnings:'お知らせはありません',
     official:'公式', posts_unit:'件の投稿', edit_profile:'プロフィールを編集', bio_ph:'自己紹介',
     to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
-  en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_plaza:'Business Plaza', nav_plans:'Premium',
+  en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_videos:'Videos', nav_plaza:'Business Plaza', nav_plans:'Premium',
+    add_video:'Add video', video_too_big:'Video must be at most 50MB', video_type:'Supported formats: mp4 / webm / mov',
+    video_images_excl:'A video and images cannot be attached together', share:'Share', share_title:'Share this post',
+    copy_link:'Copy link', copied:'Copied', no_videos:'No video posts yet',
     friend_search:'Find friends', profile:'Profile', legal:'Legal',
     booth_title:'Free Booth', booth_sub:'A public board anyone can use for free. Posts are shown to everyone regardless of follows, and everyone can reply. You can attach images and music too.',
     booth_ph:'Post to the booth',
-    special_title:'Special Booth', special_sub:'A media booth for photos and GIFs — you can also attach your own music file. Polls and scheduled posts included. Free to use.',
+    special_title:'Special Booth', special_sub:'A media booth for photos, GIFs and videos — you can also attach your own music file. Polls and scheduled posts included. Free to use.',
     special_ph:'Say something with your photo (images alone are fine too)',
     add_images:'Add images', img_note:'Up to 4 images, 5MB each (photos / GIF)',
-    add_music:'Add music', attach_note:'Images: up to 4, 5MB each / Music: 1 file, up to 10MB (mp3 / m4a / wav / ogg)',
+    add_music:'Add music', attach_note:'Images: up to 4, 5MB each / Video: 1 file, up to 50MB (mp4 / webm / mov, not together with images) / Music: 1 file, up to 10MB (mp3 / m4a / wav / ogg)',
     nav_tracks:'Register music / audio', loop_library:'Loop Library', track_unavailable:'This track is currently unavailable',
     music_tab_library:'Loop Library', music_tab_file:'Upload a file', music_search_ph:'Search by title or artist',
     music_file_sub:'Upload your own audio file to attach it (1 file, up to 10MB, mp3 / m4a / wav / ogg).',
@@ -750,7 +806,7 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 
 
 /* ------------------------------- views --------------------------------- */
 function show(view) {
-  ['home','free','special','profile','post','plaza','plans','tracks','warnings','connections','discover'].forEach(v => {
+  ['home','free','special','videos','profile','post','plaza','plans','tracks','warnings','connections','discover'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('#drawerNav button[data-view]').forEach(b => {
@@ -760,6 +816,7 @@ function show(view) {
   if (view === 'home') loadTimeline(currentTl);
   if (view === 'free') loadBooth();
   if (view === 'special') loadSpecial();
+  if (view === 'videos') loadVideos();
   if (view === 'plaza') loadPlaza();
   if (view === 'plans') loadPlans();
   if (view === 'tracks') loadTracksView();
@@ -885,10 +942,12 @@ function postHtml(p) {
   const biz = p.business_name ? `<span class="bizchip" data-user="${esc(p.username)}">${esc(p.business_name)} ・ ${esc(p.business_category || '')}</span>` : '';
   const scheduled = p.publish_at && new Date(p.publish_at) > new Date()
     ? `<span class="sched">${t('scheduled')} ・ ${fmtTime(p.publish_at)}</span>` : '';
-  const imgMedia = (p.media || []).filter(m => m.kind !== 'audio');
+  const imgMedia = (p.media || []).filter(m => m.kind === 'image');
+  const videoMedia = (p.media || []).filter(m => m.kind === 'video');
   const audioMedia = (p.media || []).filter(m => m.kind === 'audio');
   const media = imgMedia.length
     ? `<div class="media-grid ${imgMedia.length === 1 ? 'single' : ''}">${imgMedia.map(m => `<img src="/api/media/${m.id}" alt="" loading="lazy">`).join('')}</div>` : '';
+  const video = videoMedia.map(m => `<video class="pvideo" controls playsinline preload="metadata" src="/api/media/${m.id}"></video>`).join('');
   const audio = audioMedia.map(m => `<audio class="paudio" controls preload="metadata" src="/api/media/${m.id}"></audio>`).join('');
   return `<div class="post" data-id="${p.id}">
     <div class="phead">
@@ -900,6 +959,7 @@ function postHtml(p) {
     </div>
     ${p.body ? `<div class="pbody">${p.is_pr ? '<span class="pr">PR</span> ' : ''}${esc(p.body)}</div>` : (p.is_pr ? '<div class="pbody"><span class="pr">PR</span></div>' : '')}
     ${media}
+    ${video}
     ${audio}
     ${musicCardHtml(p)}
     ${pollHtml(p)}
@@ -909,6 +969,7 @@ function postHtml(p) {
       <button data-act="repost" class="${p.reposted ? 'on' : ''}">🔁 ${p.repost_count}</button>
       <button data-act="like" class="${p.liked ? 'on' : ''}">❤ ${p.like_count}</button>
       <button data-act="save" class="${p.saved ? 'on' : ''}">🔖 ${p.save_count}</button>
+      <button data-act="share">🔗 ${t('share')}</button>
       <button data-act="report">${t('report')}</button>
       ${me && me.id === p.author_id ? '<button data-act="del">✕</button>' : ''}
     </div>
@@ -934,6 +995,10 @@ function bindPostEl(el) {
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', async () => {
       const act = btn.dataset.act;
       if (act === 'reply') return openPost(id);
+      if (act === 'share') {
+        const bodyEl = el.querySelector('.pbody');
+        return openShare(id, bodyEl ? bodyEl.textContent : '');
+      }
       if (!me) return openAuth('login');
       try {
         if (act === 'report') { reportTargetId = id; document.getElementById('reportModal').classList.add('open'); return; }
@@ -969,10 +1034,12 @@ document.querySelectorAll('#tlTabs button').forEach(b => b.addEventListener('cli
    <prefix>AudioChip. */
 const ATTACH_IMG_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const ATTACH_AUDIO_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/ogg'];
+const ATTACH_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 function createAttach(prefix, errId) {
-  const state = { images: [], audio: null, lib: null };
+  const state = { images: [], audio: null, lib: null, video: null };
   const thumbs = document.getElementById(prefix + 'Thumbs');
   const chip = document.getElementById(prefix + 'AudioChip');
+  const vchip = document.getElementById(prefix + 'VideoChip');
   const err = () => document.getElementById(errId);
   function render() {
     thumbs.innerHTML = state.images.map((m, i) =>
@@ -982,6 +1049,13 @@ function createAttach(prefix, errId) {
       state.images.splice(Number(b.dataset.rm), 1);
       render();
     }));
+    /* One video slot per post; a video excludes images (and vice versa). */
+    if (vchip) {
+      vchip.innerHTML = state.video
+        ? `<span class="achip">🎬 <span class="aname">${esc(state.video.name)}</span><button type="button" data-vrm="1">✕</button></span>` : '';
+      const vrm = vchip.querySelector('[data-vrm]');
+      if (vrm) vrm.addEventListener('click', () => { state.video = null; render(); });
+    }
     /* One music slot per post: either an uploaded file or a library track. */
     if (state.lib) {
       chip.innerHTML = `<span class="achip">🎵 <span class="aname">${esc(state.lib.title)} — ${esc(state.lib.artist)}</span><button type="button" data-lrm="1">✕</button></span>`;
@@ -995,6 +1069,7 @@ function createAttach(prefix, errId) {
   }
   document.getElementById(prefix + 'Files').addEventListener('change', (e) => {
     err().textContent = '';
+    if (e.target.files.length && state.video) { state.video = null; render(); }
     for (const f of e.target.files) {
       if (state.images.length >= 4) break;
       if (!ATTACH_IMG_TYPES.includes(f.type)) { err().textContent = t('img_type'); continue; }
@@ -1025,16 +1100,39 @@ function createAttach(prefix, errId) {
     };
     reader.readAsDataURL(f);
   });
+  const videoInput = document.getElementById(prefix + 'Video');
+  if (videoInput) videoInput.addEventListener('change', (e) => {
+    err().textContent = '';
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!ATTACH_VIDEO_TYPES.includes(f.type)) { err().textContent = t('video_type'); return; }
+    if (f.size > 50 * 1024 * 1024) { err().textContent = t('video_too_big'); return; }
+    /* A video and images are alternatives: choosing a video drops any
+       images already picked (the files handler does the reverse). */
+    if (state.images.length) {
+      state.images.forEach(m => URL.revokeObjectURL(m.url));
+      state.images = [];
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      state.video = { mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), name: f.name };
+      render();
+    };
+    reader.readAsDataURL(f);
+  });
   return {
     payload() {
       const p = { media: state.images.map(m => ({ mime: m.mime, data: m.data })) };
       if (state.audio) p.audio = { mime: state.audio.mime, data: state.audio.data };
+      if (state.video) p.video = { mime: state.video.mime, data: state.video.data };
       if (state.lib) p.music = state.lib;
       return p;
     },
     reset() {
       state.images.forEach(m => URL.revokeObjectURL(m.url));
-      state.images = []; state.audio = null; state.lib = null; render();
+      state.images = []; state.audio = null; state.lib = null; state.video = null; render();
     },
     /* Used by the music picker: attach a catalog track (clears any
        uploaded file — one music slot per post). */
@@ -1134,6 +1232,7 @@ function renderSpThumbs() {
 }
 document.getElementById('spFiles').addEventListener('change', (e) => {
   const err = document.getElementById('spErr'); err.textContent = '';
+  if (e.target.files.length && spVideo) { spVideo = null; renderSpVideoChip(); }
   for (const f of e.target.files) {
     if (spMedia.length >= 4) break;
     if (!SP_TYPES.includes(f.type)) { err.textContent = t('img_type'); continue; }
@@ -1181,6 +1280,36 @@ document.getElementById('spAudio').addEventListener('change', (e) => {
   };
   reader.readAsDataURL(f);
 });
+/* Video attachment for the special booth: one file, up to 50MB,
+   mp4 / webm / mov. A video excludes the images above (and choosing
+   images drops the video), mirroring the other composers. */
+let spVideo = null;
+function renderSpVideoChip() {
+  const chip = document.getElementById('spVideoChip');
+  chip.innerHTML = spVideo
+    ? `<span class="achip">🎬 <span class="aname">${esc(spVideo.name)}</span><button type="button" data-vrm="1">✕</button></span>` : '';
+  const rm = chip.querySelector('[data-vrm]');
+  if (rm) rm.addEventListener('click', () => { spVideo = null; renderSpVideoChip(); });
+}
+document.getElementById('spVideo').addEventListener('change', (e) => {
+  const err = document.getElementById('spErr'); err.textContent = '';
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!ATTACH_VIDEO_TYPES.includes(f.type)) { err.textContent = t('video_type'); return; }
+  if (f.size > 50 * 1024 * 1024) { err.textContent = t('video_too_big'); return; }
+  if (spMedia.length) {
+    spMedia.forEach(m => URL.revokeObjectURL(m.url));
+    spMedia = []; renderSpThumbs();
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result);
+    spVideo = { mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), name: f.name };
+    renderSpVideoChip();
+  };
+  reader.readAsDataURL(f);
+});
 /* Poll builder: starts with 2 option inputs, can grow to 4. */
 function spPollOptionInput() {
   const input = document.createElement('input');
@@ -1215,6 +1344,7 @@ document.getElementById('spPostBtn').addEventListener('click', async () => {
       media: spMedia.map(m => ({ mime: m.mime, data: m.data })),
     };
     if (spAudio) payload.audio = { mime: spAudio.mime, data: spAudio.data };
+    if (spVideo) payload.video = { mime: spVideo.mime, data: spVideo.data };
     if (spLib) payload.music = spLib;
     if (document.getElementById('spPollOn').checked) {
       payload.poll = { options: [...spPollOptions.querySelectorAll('.spPollOpt')].map(i => i.value) };
@@ -1228,6 +1358,7 @@ document.getElementById('spPostBtn').addEventListener('click', async () => {
     spMedia.forEach(m => URL.revokeObjectURL(m.url));
     spMedia = []; renderSpThumbs();
     spAudio = null; spLib = null; renderSpAudioChip();
+    spVideo = null; renderSpVideoChip();
     document.getElementById('spPollOn').checked = false;
     document.getElementById('spPollFields').classList.add('hidden');
     spPollOptions.innerHTML = '';
@@ -1447,6 +1578,7 @@ async function openProfile(username) {
 /* ----------------------------- post detail ------------------------------ */
 async function openPost(id) {
   currentPostId = id; show('post');
+  history.replaceState(null, '', '#post-' + id);
   const det = document.getElementById('postDetail');
   const list = document.getElementById('replyList');
   det.innerHTML = '…'; list.innerHTML = '';
@@ -1628,6 +1760,105 @@ document.getElementById('reportSubmit').addEventListener('click', async () => {
     document.getElementById('reportReason').value = '';
   } catch (e) { err.textContent = e.message; }
 });
+
+/* -------------------------------- share --------------------------------- */
+/* Every post can be shared out to X / Threads / LINE, or by copying its
+   permalink (/#post-<id> opens the post detail view directly, including
+   for visitors who arrive from a shared link). */
+let shareUrl = '';
+function openShare(id, text) {
+  shareUrl = location.origin + '/#post-' + id;
+  const shareText = String(text || '').replace(/^PR\s*/, '').trim().slice(0, 100);
+  document.getElementById('shareLink').value = shareUrl;
+  document.getElementById('shareX').href =
+    'https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText) +
+    '&url=' + encodeURIComponent(shareUrl);
+  document.getElementById('shareThreads').href =
+    'https://www.threads.net/intent/post?text=' +
+    encodeURIComponent((shareText ? shareText + '\n' : '') + shareUrl);
+  document.getElementById('shareLine').href =
+    'https://social-plugins.line.me/lineit/share?url=' + encodeURIComponent(shareUrl);
+  document.getElementById('shareModal').classList.add('open');
+}
+document.getElementById('shareCancel').addEventListener('click', () =>
+  document.getElementById('shareModal').classList.remove('open'));
+document.getElementById('shareCopy').addEventListener('click', async () => {
+  const btn = document.getElementById('shareCopy');
+  try { await navigator.clipboard.writeText(shareUrl); }
+  catch (e) {
+    const input = document.getElementById('shareLink');
+    input.select();
+    document.execCommand('copy');
+  }
+  const label = btn.querySelector('span');
+  const orig = label.textContent;
+  label.textContent = t('copied');
+  setTimeout(() => { label.textContent = orig; }, 1600);
+});
+
+/* --------------------- video feed (TikTok-style) ------------------------ */
+/* One video post per screen-sized card: the author, body, PR badge and
+   product link sit over the video, the actions run down the right side.
+   Videos autoplay muted while on screen and pause when scrolled away;
+   tapping a video unmutes it and shows the native controls. */
+const videoObserver = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (e.intersectionRatio >= 0.55) { e.target.play().catch(() => {}); }
+    else { e.target.pause(); }
+  }
+}, { threshold: [0, 0.55, 1] });
+function videoItemHtml(p) {
+  const v = (p.media || []).find(m => m.kind === 'video');
+  if (!v) return '';
+  const biz = p.business_name ? `<span class="bizchip" data-user="${esc(p.username)}">${esc(p.business_name)} ・ ${esc(p.business_category || '')}</span>` : '';
+  const scheduled = p.publish_at && new Date(p.publish_at) > new Date()
+    ? `<span class="sched">${t('scheduled')} ・ ${fmtTime(p.publish_at)}</span>` : '';
+  const audioMedia = (p.media || []).filter(m => m.kind === 'audio');
+  const audio = audioMedia.map(m => `<audio class="paudio" controls preload="metadata" src="/api/media/${m.id}"></audio>`).join('');
+  const link = p.link_url
+    ? `<a class="vlink" href="${esc(p.link_url)}" target="_blank" rel="noopener">${p.price_text ? `<span class="price">${esc(p.price_text)}</span> ・ ` : ''}${esc(p.link_url)}</a>`
+    : (p.price_text ? `<div class="price" style="color:#ffd76a">${esc(p.price_text)}</div>` : '');
+  return `<div class="post vitem" data-id="${p.id}">
+    <div class="vwrap">
+      <video data-vfeed muted loop playsinline preload="metadata" src="/api/media/${v.id}"></video>
+      <div class="vinfo">
+        <div class="phead">
+          ${avatarHtml(p, 'av-sm')}
+          <span class="pname" data-user="${esc(p.username)}" style="cursor:pointer">${esc(p.display_name)}</span>
+          ${p.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(p)}
+          <span class="phandle">@${esc(p.username)}</span>${biz}${scheduled}
+        </div>
+        ${p.body ? `<div class="pbody">${p.is_pr ? '<span class="pr">PR</span> ' : ''}${esc(p.body)}</div>` : (p.is_pr ? '<div class="pbody"><span class="pr">PR</span></div>' : '')}
+        ${link}
+      </div>
+      <div class="vside">
+        <button data-act="like" class="${p.liked ? 'on' : ''}">❤<span class="vcount">${p.like_count}</span></button>
+        <button data-act="reply">💬<span class="vcount">${p.reply_count}</span></button>
+        <button data-act="repost" class="${p.reposted ? 'on' : ''}">🔁<span class="vcount">${p.repost_count}</span></button>
+        <button data-act="save" class="${p.saved ? 'on' : ''}">🔖<span class="vcount">${p.save_count}</span></button>
+        <button data-act="share">🔗</button>
+      </div>
+    </div>
+    ${audio}
+    ${musicCardHtml(p)}
+    ${pollHtml(p)}
+  </div>`;
+}
+async function loadVideos() {
+  const feed = document.getElementById('videoFeed');
+  feed.innerHTML = '<span class="muted">…</span>';
+  try {
+    const data = await api('GET', '/api/videos');
+    feed.innerHTML = data.posts.length ? data.posts.map(videoItemHtml).join('') : `<span class="muted">${t('no_videos')}</span>`;
+    bindPosts(feed);
+    feed.querySelectorAll('[data-vfeed]').forEach(v => {
+      v.addEventListener('click', () => {
+        if (v.muted) { v.muted = false; v.setAttribute('controls', ''); }
+      });
+      videoObserver.observe(v);
+    });
+  } catch (e) { feed.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
 
 /* ---------------------------- music picker ------------------------------ */
 /* One shared picker for all three composers. Two tabs: the Loop library
@@ -2060,6 +2291,9 @@ applyI18n();
 renderAuth();
 loadTimeline('recommended');
 loadTrends();
+/* A shared permalink (/#post-<id>) opens that post's detail view. */
+const deepPost = location.hash.match(/^#post-(\d+)$/);
+if (deepPost) openPost(Number(deepPost[1]));
 </script>
 </body>
 </html>
