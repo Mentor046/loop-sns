@@ -9,9 +9,11 @@
  * bans, or suspends an account.
  */
 const path = require('path');
+const http = require('http');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { WebSocketServer } = require('ws');
 const { pool, migrate } = require('./db');
 
 const app = express();
@@ -47,7 +49,7 @@ async function authRequired(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     const { rows } = await pool.query(
-      'SELECT id, username, display_name, email, bio, lang, is_official, is_admin FROM users WHERE id = $1',
+      'SELECT id, username, display_name, email, bio, lang, is_official, is_admin, is_celebrity, interests FROM users WHERE id = $1',
       [payload.uid]
     );
     if (!rows[0]) return res.status(401).json({ error: 'account not found' });
@@ -66,7 +68,7 @@ async function authOptional(req, _res, next) {
     try {
       const payload = jwt.verify(token, JWT_SECRET);
       const { rows } = await pool.query(
-        'SELECT id, username, display_name, email, bio, lang, is_official, is_admin FROM users WHERE id = $1',
+        'SELECT id, username, display_name, email, bio, lang, is_official, is_admin, is_celebrity, interests FROM users WHERE id = $1',
         [payload.uid]
       );
       req.user = rows[0] || null;
@@ -94,8 +96,46 @@ function authRateLimit(req, res, next) {
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 
+/* Interest categories a user can pick at signup / profile edit.
+   Business-plaza categories plus a wide range of hobby genres.
+   Users may also add up to 3 free-text custom interests. */
+const INTEREST_CATEGORIES = [
+  '競馬情報', '占い・鑑定', '占い・スピリチュアル', 'ファッション', '美容', 'ギフト',
+  '旅行', 'グルメ', 'デジタル商品', 'アフィリエイト', '物販', 'サービス',
+  'ビジネス', 'テクノロジー', '音楽', '映画・ドラマ', 'アニメ', 'ゲーム',
+  'スポーツ', '野球', 'サッカー', 'アート', '読書', 'ペット', '車',
+  '釣り', 'キャンプ', 'その他',
+];
+
+function sanitizeInterests(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  for (const v of input) {
+    if (INTEREST_CATEGORIES.includes(v)) seen.add(v);
+  }
+  return [...seen];
+}
+
+/* Free-text custom interests: 1-20 chars each, at most 3, never duplicating
+   a preset category (those belong in the preset list). */
+function sanitizeCustomInterests(input) {
+  if (!Array.isArray(input)) return [];
+  const out = [];
+  for (const v of input) {
+    const s = String(v || '').trim().slice(0, 20);
+    if (!s || INTEREST_CATEGORIES.includes(s) || out.includes(s)) continue;
+    out.push(s);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function mergeInterests(presets, customs) {
+  return [...sanitizeInterests(presets), ...sanitizeCustomInterests(customs)];
+}
+
 app.post('/api/auth/register', authRateLimit, async (req, res) => {
-  const { username, displayName, email, password, lang } = req.body || {};
+  const { username, displayName, email, password, lang, interests, customInterests, accountType } = req.body || {};
   if (!USERNAME_RE.test(username || '')) {
     return res.status(400).json({ error: 'username must be 3-20 chars: letters, numbers, underscore' });
   }
@@ -111,9 +151,11 @@ app.post('/api/auth/register', authRateLimit, async (req, res) => {
   const hash = await bcrypt.hash(String(password), 10);
   try {
     const { rows } = await pool.query(
-      `INSERT INTO users (username, display_name, email, password_hash, lang)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id, username, display_name, email, bio, lang, is_official, is_admin`,
-      [username, displayName, email, hash, lang === 'en' ? 'en' : 'ja']
+      `INSERT INTO users (username, display_name, email, password_hash, lang, interests, is_celebrity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, username, display_name, email, bio, lang, is_official, is_admin, is_celebrity, interests`,
+      [username, displayName, email, hash, lang === 'en' ? 'en' : 'ja',
+       JSON.stringify(mergeInterests(interests, customInterests)),
+       accountType === 'celebrity']
     );
     const user = rows[0];
     res.status(201).json({ token: signToken(user), user });
@@ -146,19 +188,26 @@ app.post('/api/auth/logout', (_req, res) => {
 app.get('/api/me', authRequired, (req, res) => res.json({ user: req.user }));
 
 app.patch('/api/me', authRequired, async (req, res) => {
-  const { displayName, bio, lang } = req.body || {};
+  const { displayName, bio, lang, interests, customInterests, accountType } = req.body || {};
   const { rows } = await pool.query(
     `UPDATE users SET
        display_name = COALESCE($1, display_name),
        bio = COALESCE($2, bio),
-       lang = COALESCE($3, lang)
+       lang = COALESCE($3, lang),
+       interests = COALESCE($5::jsonb, interests),
+       is_celebrity = COALESCE($6, is_celebrity)
      WHERE id = $4
-     RETURNING id, username, display_name, email, bio, lang, is_official, is_admin`,
+     RETURNING id, username, display_name, email, bio, lang, is_official, is_admin, is_celebrity, interests`,
     [
       displayName ? String(displayName).slice(0, 50) : null,
       bio != null ? String(bio).slice(0, 300) : null,
       lang === 'en' || lang === 'ja' ? lang : null,
       req.user.id,
+      // Only touch interests when the client actually sent the field;
+      // an empty array is a valid choice ("no interests selected").
+      interests !== undefined || customInterests !== undefined
+        ? JSON.stringify(mergeInterests(interests, customInterests)) : null,
+      accountType !== undefined ? accountType === 'celebrity' : null,
     ]
   );
   res.json({ user: rows[0] });
@@ -168,8 +217,8 @@ app.patch('/api/me', authRequired, async (req, res) => {
 
 const POST_SELECT = `
   SELECT p.id, p.body, p.link_url, p.price_text, p.is_pr, p.parent_id,
-         p.hidden, p.created_at,
-         u.id AS author_id, u.username, u.display_name, u.is_official,
+         p.board, p.hidden, p.created_at,
+         u.id AS author_id, u.username, u.display_name, u.is_official, u.is_celebrity,
          (SELECT COUNT(*) FROM likes   WHERE post_id = p.id)::int AS like_count,
          (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)::int AS repost_count,
          (SELECT COUNT(*) FROM saves   WHERE post_id = p.id)::int AS save_count,
@@ -188,26 +237,30 @@ function postQuery(meId) {
 }
 
 app.post('/api/posts', authRequired, async (req, res) => {
-  const { body, linkUrl, priceText, isPr, parentId } = req.body || {};
+  const { body, linkUrl, priceText, isPr, parentId, board } = req.body || {};
   const text = String(body || '').trim();
   if (!text) return res.status(400).json({ error: 'post body required' });
   if (text.length > POST_LIMIT_PAID) {
     return res.status(400).json({ error: `post is too long (max ${POST_LIMIT_PAID} chars)` });
   }
   let parent = null;
+  let postBoard = board === 'free' ? 'free' : 'home';
   if (parentId) {
-    const { rows } = await pool.query('SELECT id FROM posts WHERE id = $1 AND NOT hidden', [parentId]);
+    // Replies inherit the board of the post they answer, so a free-booth
+    // thread stays in the booth and everyone can keep replying there.
+    const { rows } = await pool.query('SELECT id, board FROM posts WHERE id = $1 AND NOT hidden', [parentId]);
     if (!rows[0]) return res.status(404).json({ error: 'parent post not found' });
     parent = rows[0].id;
+    postBoard = rows[0].board;
   }
   const link = linkUrl ? String(linkUrl).slice(0, 500) : null;
   if (link && !/^https?:\/\//i.test(link)) {
     return res.status(400).json({ error: 'link must be an http(s) URL' });
   }
   const { rows } = await pool.query(
-    `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent]
+    `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id, board)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent, postBoard]
   );
   const { rows: full } = await pool.query(postQuery(req.user.id) + ' WHERE p.id = $1', [rows[0].id]);
   res.status(201).json({ post: full[0] });
@@ -274,20 +327,24 @@ app.get('/api/timeline/:kind', authOptional, async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 50, 100);
   let sql, params = [limit];
   const base = postQuery(meId);
-  if (kind === 'latest') {
-    sql = base + ' WHERE p.parent_id IS NULL AND NOT p.hidden ORDER BY p.created_at DESC LIMIT $1';
+  if (kind === 'free') {
+    // Free booth: a public board. Every top-level booth post is shown to
+    // everyone, regardless of follows, and everyone can reply.
+    sql = base + " WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'free' ORDER BY p.created_at DESC LIMIT $1";
+  } else if (kind === 'latest') {
+    sql = base + " WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' ORDER BY p.created_at DESC LIMIT $1";
   } else if (kind === 'pr') {
-    sql = base + ' WHERE p.parent_id IS NULL AND NOT p.hidden AND p.is_pr ORDER BY p.created_at DESC LIMIT $1';
+    sql = base + " WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' AND p.is_pr ORDER BY p.created_at DESC LIMIT $1";
   } else if (kind === 'following') {
     if (!req.user) return res.status(401).json({ error: 'login required' });
-    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home'
                    AND (p.user_id = $2 OR p.user_id IN
                         (SELECT followee_id FROM follows WHERE follower_id = $2))
                    ORDER BY p.created_at DESC LIMIT $1`;
     params = [limit, req.user.id];
   } else if (kind === 'recommended') {
     // Real engagement counts only: likes + 2*reposts + replies, with recency decay.
-    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home'
                    ORDER BY (
                      (SELECT COUNT(*) FROM likes WHERE post_id = p.id)
                      + 2 * (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)
@@ -302,10 +359,34 @@ app.get('/api/timeline/:kind', authOptional, async (req, res) => {
 
 /* ------------------------------ users/follow ------------------------------ */
 
+/* Friend search: people who share your interest categories.
+   When you have not picked any interests yet, official accounts and the
+   most-followed users come first instead. */
+app.get('/api/users/recommended', authRequired, async (req, res) => {
+  const mine = Array.isArray(req.user.interests) ? req.user.interests : [];
+  // ?type=celebrity narrows the list to public-figure accounts.
+  const celebOnly = req.query.type === 'celebrity';
+  const { rows } = await pool.query(
+    `SELECT u.id, u.username, u.display_name, u.bio, u.is_official, u.is_celebrity, u.interests,
+            (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = u.id)::bool AS is_following,
+            (SELECT COUNT(*) FROM jsonb_array_elements_text(u.interests) AS x(v)
+              WHERE x.v = ANY($2::text[]))::int AS match_count,
+            ARRAY(SELECT x.v FROM jsonb_array_elements_text(u.interests) AS x(v)
+              WHERE x.v = ANY($2::text[])) AS shared_interests
+     FROM users u
+     WHERE u.id <> $1 ${celebOnly ? 'AND u.is_celebrity' : ''}
+     ORDER BY match_count DESC, u.is_celebrity DESC, u.is_official DESC, follower_count DESC, u.id ASC
+     LIMIT 10`,
+    [req.user.id, mine]
+  );
+  res.json({ users: rows });
+});
+
 app.get('/api/users/:username', authOptional, async (req, res) => {
   const meId = req.user ? req.user.id : 0;
   const { rows } = await pool.query(
-    `SELECT u.id, u.username, u.display_name, u.bio, u.lang, u.is_official, u.created_at,
+    `SELECT u.id, u.username, u.display_name, u.bio, u.lang, u.is_official, u.is_celebrity, u.interests, u.created_at,
             (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
             (SELECT COUNT(*) FROM follows WHERE follower_id = u.id)::int AS following_count,
             EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following,
@@ -355,9 +436,12 @@ app.get('/api/search', authOptional, async (req, res) => {
     [like]
   );
   const { rows: users } = await pool.query(
-    `SELECT id, username, display_name, bio, is_official FROM users
-     WHERE username ILIKE $1 OR display_name ILIKE $1 LIMIT 20`,
-    [like]
+    `SELECT u.id, u.username, u.display_name, u.bio, u.is_official, u.is_celebrity, u.interests,
+            (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following
+     FROM users u
+     WHERE u.username ILIKE $1 OR u.display_name ILIKE $1 LIMIT 20`,
+    [like, meId]
   );
   res.json({ posts, users });
 });
@@ -428,6 +512,13 @@ app.delete('/api/business', authRequired, async (req, res) => {
    No charge is made and no card is collected. */
 
 const PLANS = [
+  { id: 'free',    name: 'Free',    monthly: 0,     yearly: 0,
+    perks_ja: ['投稿・コメント（返信）・いいね・リポスト・保存', '友達サーチとおすすめユーザー',
+               'フリーブースの利用', 'ビジネス広場への登録', '興味カテゴリ設定'],
+    perks_en: ['Post, reply, like, repost and save', 'Friend search & recommended users',
+               'Free booth access', 'Business Plaza listing', 'Interest categories'],
+    note_ja: '認証バッジ、2,000字の長文投稿、返信の優先表示などは有料プランの特典です。',
+    note_en: 'Verified badge, 2,000-char long posts and reply boost are paid-plan perks.' },
   { id: 'plus',    name: 'Plus',    monthly: 1580,  yearly: 15800,
     perks_ja: ['認証バッジ', '投稿の編集', '2,000字の長文投稿', '広告が少なめ'],
     perks_en: ['Verified badge', 'Post editing', '2,000-char long posts', 'Fewer ads'] },
@@ -523,6 +614,79 @@ app.post('/api/admin/dismiss-report', authRequired, adminRequired, async (req, r
   res.json({ ok: true });
 });
 
+/* --------------------- voice calls (WebRTC signaling) -------------------- */
+/* Free 1-to-1 voice calls between users. This server only relays the
+   WebRTC signaling messages (offer / answer / ICE) over WebSocket;
+   the audio itself flows peer-to-peer. A public STUN server is used
+   and there is deliberately no TURN server, so calls may not connect
+   behind strict NATs (the UI states this). Calls work regardless of
+   follow relationships; the callee can always decline. */
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+const onlineUsers = new Map(); // userId -> Set<ws>
+
+function wsSend(ws, obj) {
+  if (ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+function sendToUser(userId, obj) {
+  const set = onlineUsers.get(userId);
+  if (!set) return false;
+  for (const ws of set) wsSend(ws, obj);
+  return true;
+}
+function broadcastPresence() {
+  const list = [...onlineUsers.keys()];
+  for (const set of onlineUsers.values()) {
+    for (const ws of set) wsSend(ws, { type: 'presence', online: list });
+  }
+}
+
+const CALL_RELAY_TYPES = ['call-offer', 'call-answer', 'ice', 'call-reject', 'call-end', 'call-cancel'];
+
+wss.on('connection', async (ws, req) => {
+  let user = null;
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const payload = jwt.verify(url.searchParams.get('token') || '', JWT_SECRET);
+    const { rows } = await pool.query(
+      'SELECT id, username, display_name FROM users WHERE id = $1', [payload.uid]
+    );
+    user = rows[0] || null;
+  } catch (_e) { /* fall through to rejection */ }
+  if (!user) { ws.close(4001, 'unauthorized'); return; }
+
+  if (!onlineUsers.has(user.id)) onlineUsers.set(user.id, new Set());
+  onlineUsers.get(user.id).add(ws);
+  wsSend(ws, { type: 'presence', online: [...onlineUsers.keys()] });
+  broadcastPresence();
+
+  ws.on('message', (data) => {
+    let msg;
+    try { msg = JSON.parse(data.toString()); } catch (_e) { return; }
+    if (!msg || !CALL_RELAY_TYPES.includes(msg.type)) return;
+    const to = Number(msg.to);
+    if (!to || to === user.id) return;
+    const delivered = sendToUser(to, {
+      ...msg,
+      from: user.id,
+      fromName: user.display_name,
+      fromUsername: user.username,
+    });
+    if (!delivered && msg.type === 'call-offer') {
+      wsSend(ws, { type: 'call-unavailable', to });
+    }
+  });
+  ws.on('close', () => {
+    const set = onlineUsers.get(user.id);
+    if (set) {
+      set.delete(ws);
+      if (!set.size) onlineUsers.delete(user.id);
+    }
+    broadcastPresence();
+  });
+});
+
 /* --------------------------------- startup -------------------------------- */
 
 app.use((err, _req, res, _next) => {
@@ -532,7 +696,7 @@ app.use((err, _req, res, _next) => {
 
 migrate()
   .then(() => {
-    app.listen(PORT, () => console.log(`Loop listening on :${PORT}`));
+    server.listen(PORT, () => console.log(`Loop listening on :${PORT}`));
   })
   .catch((err) => {
     console.error('failed to migrate / start', err);
