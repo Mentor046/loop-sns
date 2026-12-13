@@ -144,10 +144,12 @@ CREATE TABLE IF NOT EXISTS poll_votes (
   PRIMARY KEY (poll_id, user_id)
 );
 
--- Artist catalog (paid listing): independent artists register their own
--- tracks, granting Loop a licence to attach and stream them in posts.
--- A track becomes attachable only when status = 'active' (payment
--- confirmed / admin approved). The audio and artwork bytes live in the
+-- Works catalog (paid listing): independent artists and other creators
+-- and public figures (actors, film directors, comedians, athletes, ...)
+-- register their own works — songs, voice / audio pieces and video
+-- works — granting Loop a licence to attach and stream them in posts.
+-- A work becomes attachable only when status = 'active' (payment
+-- confirmed / admin approved). The media and artwork bytes live in the
 -- media table as rows with post_id NULL; they are served only through
 -- the track endpoints, which enforce the status.
 CREATE TABLE IF NOT EXISTS tracks (
@@ -156,11 +158,24 @@ CREATE TABLE IF NOT EXISTS tracks (
   title            TEXT NOT NULL,
   artist           TEXT NOT NULL,
   genre            TEXT,
-  -- What kind of audio content this is: a song, a voice / audio piece
-  -- (cheering messages, theme voices, ... by artists and public figures
-  -- alike), or anything else.
+  -- What kind of work this is: a song, a voice / audio piece (cheering
+  -- messages, theme voices, ... by artists and public figures alike),
+  -- a video work (films, comedy sketches, performances, ...), or
+  -- anything else.
   category         TEXT NOT NULL DEFAULT 'music'
-                     CHECK (category IN ('music','voice','other')),
+                     CHECK (category IN ('music','voice','other','video')),
+  -- The kind of the registered media file itself: an audio file or a
+  -- video file. Video works always have media_kind = 'video' (and
+  -- category = 'video'); audio works keep category music/voice/other.
+  media_kind       TEXT NOT NULL DEFAULT 'audio'
+                     CHECK (media_kind IN ('audio','video')),
+  -- Which of the two listing programs the work belongs to:
+  -- 'artist'  = the artist program (music artists; audio works),
+  -- 'creator' = the creator / public-figure program (actors, film
+  -- directors, comedians, athletes, ...; video works mainly, audio
+  -- also accepted). The flat ¥980/month fee applies per program.
+  program          TEXT NOT NULL DEFAULT 'artist'
+                     CHECK (program IN ('artist','creator')),
   media_id         INTEGER REFERENCES media(id) ON DELETE SET NULL,
   artwork_media_id INTEGER REFERENCES media(id) ON DELETE SET NULL,
   -- When the artist ticked the rights/licence consent at registration.
@@ -211,12 +226,23 @@ CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id);
 -- Track audio / artwork rows are not attached to a post, so media.post_id
 -- must accept NULL (post attachments keep a real post_id as before).
 ALTER TABLE media ALTER COLUMN post_id DROP NOT NULL;
--- A library track attached to a post is stored as JSON:
--- {type:'library', trackId, title, artist, artwork}.
+-- A library work attached to a post is stored as JSON:
+-- {type:'library', trackId, title, artist, category, mediaKind, program, artwork}.
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS music JSONB;
 ALTER TABLE tracks ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'music';
 ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_category_check;
-ALTER TABLE tracks ADD CONSTRAINT tracks_category_check CHECK (category IN ('music','voice','other'));
+ALTER TABLE tracks ADD CONSTRAINT tracks_category_check CHECK (category IN ('music','voice','other','video'));
+-- Works catalog: registered files can be video as well as audio.
+-- Existing rows are audio works, which is exactly the default.
+ALTER TABLE tracks ADD COLUMN IF NOT EXISTS media_kind TEXT NOT NULL DEFAULT 'audio';
+ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_media_kind_check;
+ALTER TABLE tracks ADD CONSTRAINT tracks_media_kind_check CHECK (media_kind IN ('audio','video'));
+-- The catalog is split into two programs (artist / creator). Existing
+-- rows are audio works listed under the artist program, which is
+-- exactly the default.
+ALTER TABLE tracks ADD COLUMN IF NOT EXISTS program TEXT NOT NULL DEFAULT 'artist';
+ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_program_check;
+ALTER TABLE tracks ADD CONSTRAINT tracks_program_check CHECK (program IN ('artist','creator'));
 CREATE INDEX IF NOT EXISTS idx_tracks_status ON tracks (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tracks_owner ON tracks (owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages (sender_id, recipient_id, id);
