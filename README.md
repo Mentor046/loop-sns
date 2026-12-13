@@ -98,6 +98,8 @@ render.yaml     Render Blueprint（Web Starter + Postgres Basic）
 | `PORT` | 待ち受けポート（Render が自動設定） |
 | `SEED_PASSWORD` | seed アカウント共通の初期パスワード（投入後すぐ変更すること） |
 | `DATABASE_SSL` | 外部接続で SSL が必要な場合に `require` |
+| `ASSETLINKS_SHA256` | Android アプリの署名証明書 SHA-256 フィンガープリント（Play Console でアプリ作成後に取得）。設定すると `/.well-known/assetlinks.json` が TWA 用の関連付けを返す。未設定なら空配列 `[]` |
+| `ANDROID_PACKAGE_NAME` | TWA ラッパーの application id（既定 `com.loopsns.app`）。assetlinks.json の対象パッケージ名 |
 
 ## ローカルでの動かし方
 
@@ -121,6 +123,18 @@ seed アカウント（パスワードは `SEED_PASSWORD`、既定 `loop-seed-20
 4. Web Service の Settings > Custom Domains で `loop-sns.com` を追加し、XServerドメイン側に Render が提示する DNS レコード（CNAME / A）を設定する。
 5. seed アカウントのパスワードを変更する。
 6. Stripe の審査完了後、決済を実装する（現状はスタブ。接続点は `src/server.js` の PLANS と `/api/plans/:id/subscribe`（サブスク）、および `TRACK_LISTING` と `/api/tracks/:id/pay`（作品掲載料））。
+
+## Google Play（TWA）公開の準備
+
+Web アプリを Trusted Web Activity で包んで Google Play に出すための前提条件は、アプリ側に実装済みです。
+
+- **PWA**: `public/manifest.webmanifest`（name/short_name "Loop"、start_url "/"、display "standalone"、theme_color `#FF2E88`、background_color 白）を `index.html` から参照。アイコンはロゴ（右傾ピンク「Loop」＋薄いハート線）から生成し `public/icons/` に配置（192 / 512 / maskable 512 / apple-touch-icon 180）。
+- **Digital Asset Links**: `GET /.well-known/assetlinks.json` をサーバーが返す。環境変数 `ASSETLINKS_SHA256`（Play Console の「アプリの署名鍵」SHA-256 フィンガープリント、コロン区切り）を設定すると、その値と `ANDROID_PACKAGE_NAME`（既定 `com.loopsns.app`）で関連付け JSON を返す。未設定の間は空配列 `[]` を返す（リンク未成立という意味で、正しい応答）。Render では環境変数を Web Service の Environment に追加する（`render.yaml` にも宣言済み・`sync: false`）。
+- **アカウント削除（Play の必須要件）**:
+  - アプリ内: ログイン → 自分のプロフィール →「プロフィール編集」→ 最下部の「アカウントを削除」で、パスワード再入力＋確認ダイアログのうえ削除できる（`DELETE /api/me`）。
+  - 削除方針: **物理削除**。`users` 行を削除し、`ON DELETE CASCADE` により投稿（メディア・いいね・リポスト・保存・投票・投票結果を含む）、登録作品とそのファイル、ビジネス登録、フォロー関係（双方向）、チャットメッセージ（送受信とも）、自分が送った通報、自分への警告がすべて消える。他人の投稿に添付されていた作品は再生不可表示になる（投稿自体は残る）。他人宛ての警告の発行者欄など、他人のデータに残る参照は NULL 化され、個人を特定できる形では残らない。凍結・停止とは別物であり、削除後の同一メールアドレスでの再登録は可能。
+  - アプリ外の案内ページ: `public/account-deletion.html`（公開 URL は `/account-deletion.html`）。削除手順・削除対象・ログインできない場合の連絡先（zhixingjianyuan5@gmail.com）を JA/EN で記載。Play Console の「アカウント削除 URL」にはこのページを指定する。
+- **残っている外部ステップ**（このリポジトリ外の作業）: Play Console へのデベロッパー登録とアプリ作成、Bubblewrap 等での TWA プロジェクト作成（application id は `com.loopsns.app` に合わせる）、署名つき AAB のビルドとアップロード、Play Console に表示される SHA-256 フィンガープリントを Render の `ASSETLINKS_SHA256` に設定、ストア掲載情報の入力（文案は `~/workspace/goals/loop-social-network/files/play-store-kit.md` に用意）。
 
 ## 注意
 
