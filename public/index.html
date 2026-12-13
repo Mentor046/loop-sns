@@ -193,6 +193,27 @@
   .chat-input textarea{min-height:44px;max-height:110px;flex:1}
   .chat-input .emoji-panel{background:#fff}
   .chat-wrap .emoji-panel{margin-top:.5rem}
+  /* Language menu (in the drawer footer) */
+  .lang-wrap{position:relative}
+  .lang-menu{position:absolute;bottom:calc(100% + .4rem);left:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:.3rem;min-width:190px;max-height:320px;overflow-y:auto;z-index:90}
+  .lang-menu button{display:block;width:100%;text-align:left;background:none;border:none;padding:.5rem .6rem;border-radius:8px;cursor:pointer;font-size:.95rem;color:#222}
+  .lang-menu button:hover{background:#fdf0f6}
+  .lang-menu button.active{background:#fdf0f6;color:var(--pink);font-weight:700}
+  /* RTL (Arabic): mirror the drawer, menus and asymmetric bits so the
+     layout stays usable. Flex rows follow the direction automatically. */
+  [dir="rtl"] #drawer{left:auto;right:0;transform:translateX(105%);box-shadow:-2px 0 18px rgba(0,0,0,.18)}
+  [dir="rtl"] #drawer.open{transform:none}
+  [dir="rtl"] .dnav button,[dir="rtl"] .dnav a{text-align:right}
+  [dir="rtl"] .dnav .chat-unread{margin-left:0;margin-right:auto}
+  [dir="rtl"] .hbtn .chat-unread{margin-left:0;margin-right:.15rem}
+  [dir="rtl"] .lang-menu{left:auto;right:0}
+  [dir="rtl"] .lang-menu button{text-align:right}
+  [dir="rtl"] .ptime{margin-left:0;margin-right:auto}
+  [dir="rtl"] .thumb button{right:auto;left:-6px}
+  [dir="rtl"] .cmsg .bubble.mine{border-bottom-right-radius:16px;border-bottom-left-radius:4px}
+  [dir="rtl"] .cmsg .bubble.theirs{border-bottom-left-radius:16px;border-bottom-right-radius:4px}
+  [dir="rtl"] .cmsg .cname{margin:0 .25rem .15rem 0}
+  [dir="rtl"] .chat-item .ctime{text-align:left}
 </style>
 </head>
 <body>
@@ -233,7 +254,10 @@
     <a href="/legal/tokushoho.html">📄 <span data-i18n="tokushoho">特定商取引法に基づく表記</span></a>
   </nav>
   <div class="drawer-foot">
-    <button class="ghost" id="langBtn">EN</button>
+    <div class="lang-wrap">
+      <button class="ghost" id="langBtn">🌐 日本語</button>
+      <div class="lang-menu hidden" id="langMenu"></div>
+    </div>
     <button class="btn sub hidden" id="drawerLogout" data-i18n="logout">ログアウト</button>
   </div>
 </aside>
@@ -900,13 +924,46 @@ const I18N = {
   'vi': {"nav_home": "Trang chủ", "nav_free": "Gian tự do", "nav_special": "Gian đặc biệt", "nav_videos": "Video", "nav_plaza": "Quảng trường kinh doanh", "nav_plans": "Premium", "nav_chat": "Trò chuyện", "add_video": "Thêm video", "video_too_big": "Video tối đa 50MB", "video_type": "Định dạng hỗ trợ: mp4 / webm / mov", "video_images_excl": "Không thể đính kèm video cùng với hình ảnh", "share": "Chia sẻ", "share_title": "Chia sẻ bài viết này", "copy_link": "Sao chép liên kết", "copied": "Đã sao chép", "no_videos": "Chưa có bài viết video nào", "friend_search": "Tìm bạn bè", "profile": "Hồ sơ", "legal": "Thông tin pháp lý", "booth_title": "Gian tự do", "booth_sub": "Bảng công cộng mà bất kỳ ai cũng có thể dùng miễn phí. Bài viết hiển thị cho mọi người bất kể có theo dõi hay không, và mọi người đều có thể trả lời. Bạn cũng có thể đính kèm hình ảnh và nhạc. Miễn phí sử dụng.", "booth_ph": "Viết vào gian", "special_title": "Gian đặc biệt", "special_sub": "Gian truyền thông cho ảnh, GIF và video — bạn cũng có thể đính kèm tệp nhạc của riêng mình. Bao gồm thăm dò ý kiến và bài viết hẹn giờ. Miễn phí sử dụng.", "special_ph": "Nói điều gì đó với ảnh của bạn (chỉ hình ảnh cũng được)", "add_images": "Thêm hình ảnh", "img_note": "Tối đa 4 hình ảnh, mỗi hình 5MB (ảnh / GIF)", "add_music": "Thêm nhạc", "attach_note": "Hình ảnh: tối đa 4, mỗi hình 5MB / Video: 1 tệp, tối đa 50MB (mp4 / webm / mov, không cùng hình ảnh) / Nhạc: 1 tệp, tối đa 10MB (mp3 / m4a / wav / ogg)", "nav_tracks": "Đăng ký tác phẩm", "loop_library": "Thư viện Loop", "track_unavailable": "Tác phẩm này hiện không khả dụng", "music_tab_library": "Thư viện Loop", "music_tab_file": "Tải tệp lên", "music_search_ph": "Tìm theo tiêu đề hoặc nghệ sĩ", "music_file_sub": "Tải tệp âm thanh của bạn lên để đính kèm (1 tệp, tối đa 10MB, mp3 / m4a / wav / ogg).", "music_file_btn": "Chọn tệp", "attach_track": "Đính kèm", "register_my_track": "Đăng ký tác phẩm của bạn (dành cho nhà sáng tạo & người nổi tiếng)", "all_genres": "Tất cả thể loại", "track_audio_too_big": "Âm thanh tối đa 20MB", "track_video_too_big": "Video tối đa 50MB", "cat_all": "Tất cả", "cat_music": "Âm nhạc", "cat_voice": "Giọng nói / nội dung âm thanh (tin nhắn cổ vũ, giọng chủ đề, v.v.)", "cat_voice_short": "Giọng nói / âm thanh", "cat_video_short": "Tác phẩm video", "cat_other": "Khác", "cat_video": "Tác phẩm video (phim, tiểu phẩm hài, biểu diễn, v.v.)", "program_artist": "Chương trình Nghệ sĩ", "program_creator": "Chương trình Nhà sáng tạo & Người nổi tiếng", "program_artist_short": "Nghệ sĩ", "program_creator_short": "Nhà sáng tạo / Người nổi tiếng", "program_artist_desc": "Dành cho nghệ sĩ âm nhạc: niêm yết các tác phẩm âm thanh như bài hát và tác phẩm giọng nói.", "program_creator_desc": "Dành cho nhà sáng tạo và người nổi tiếng — diễn viên, đạo diễn phim, diễn viên hài, vận động viên và nhiều hơn nữa: niêm yết tác phẩm video (phim, tiểu phẩm, biểu diễn, v.v.) và cả tác phẩm âm thanh.", "tracks_title": "Đăng ký tác phẩm (nhạc, âm thanh, video)", "tracks_sub": "Niêm yết chạy theo hai chương trình: nghệ sĩ âm nhạc dùng Chương trình Nghệ sĩ; nhà sáng tạo và người nổi tiếng — diễn viên, đạo diễn phim, diễn viên hài, vận động viên và nhiều hơn nữa — dùng Chương trình Nhà sáng tạo & Người nổi tiếng. Các tác phẩm đã niêm yết có thể được mọi người dùng Loop đính kèm toàn bộ vào bài viết.", "track_title_ph": "Tiêu đề (tên tác phẩm / bài hát)", "track_artist_ph": "Tên nhà sáng tạo / nghệ sĩ / ghi công", "track_genre_ph": "Thể loại (tùy chọn)", "track_audio_btn": "Chọn tệp âm thanh", "track_video_btn": "Chọn tệp video", "track_artwork_btn": "Ảnh bìa (tùy chọn)", "track_file_note": "Âm thanh: tối đa 20MB (mp3 / m4a / wav / ogg) / Video: tối đa 50MB (mp4 / webm / mov) / Ảnh bìa: 1 hình, tối đa 5MB (jpeg / png / gif / webp). Đăng ký một tệp âm thanh hoặc một tệp video.", "track_consent": "Tôi nắm giữ các quyền cần thiết để tác phẩm này (nhạc, âm thanh hoặc video) được đính kèm vào bài viết và phát / truyền trực tuyến trong Loop, và tôi cấp cho Loop quyền sử dụng đó.", "track_submit": "Gửi để niêm yết", "my_tracks": "Tác phẩm bạn đã đăng ký", "admin_tracks": "Quản trị: quản lý niêm yết", "tracks_billing_note": "Tính năng thanh toán sắp ra mắt — bạn sẽ không bị tính phí bây giờ. Niêm yết bắt đầu sau khi đội ngũ kiểm tra.", "track_fee_fmt": "Phí niêm yết: ¥{fee} mỗi tháng cho mỗi chương trình, cố định — tác phẩm không giới hạn. Niêm yết ở cả hai chương trình sẽ tốn phí của từng chương trình.", "pay_btn": "Thanh toán", "status_label": "Trạng thái", "status_pending_payment": "Đang chờ thanh toán (chưa niêm yết)", "status_active": "Đã niêm yết", "status_hidden": "Đã ẩn", "status_deleted": "Đã xóa", "no_tracks": "Chưa có tác phẩm nào được đăng ký", "consent_required": "Vui lòng đồng ý với giấy phép quyền", "track_required": "Tiêu đề, ghi công và một tệp (âm thanh hoặc video) là bắt buộc", "apply": "Áp dụng", "audio_too_big": "Nhạc tối đa 10MB", "audio_type": "Định dạng hỗ trợ: mp3 / m4a / wav / ogg", "emoji_btn": "Biểu tượng cảm xúc", "emoji_recent": "Gần đây", "emoji_faces": "Khuôn mặt & cảm xúc", "emoji_hearts": "Trái tim & ký hiệu", "emoji_animals": "Động vật & thiên nhiên", "emoji_food": "Ẩm thực", "emoji_activity": "Hoạt động & thể thao", "emoji_travel": "Du lịch & địa điểm", "emoji_objects": "Đồ vật & công việc", "emoji_flags": "Cờ & khác", "chat_title": "Trò chuyện", "chat_sub": "Trò chuyện giữa bạn bè (theo dõi lẫn nhau) là miễn phí.", "chat_friends": "Bạn bè", "chat_no_convs": "Chưa có cuộc trò chuyện nào. Hãy bắt đầu với một người bạn.", "chat_no_friends": "Chưa có bạn bè (theo dõi lẫn nhau). Khi các bạn theo dõi lẫn nhau, trò chuyện và cuộc gọi sẽ mở khóa.", "chat_ph": "Nhập tin nhắn", "chat_send": "Gửi", "chat_read": "Đã đọc", "chat_back": "Quay lại danh sách trò chuyện", "chat_theme": "Hình nền", "chat_theme_blue": "Xanh dương", "chat_theme_pink": "Hồng", "chat_friends_only": "Trò chuyện chỉ dành cho bạn bè (theo dõi lẫn nhau)", "chat_start": "Trò chuyện", "chat_unread": "chưa đọc", "chat_today": "Hôm nay", "chat_yesterday": "Hôm qua", "add_poll": "Thêm thăm dò", "add_option": "Thêm lựa chọn", "poll_option_ph": "Lựa chọn", "schedule_label": "Hẹn giờ bài viết này (tùy chọn)", "scheduled": "Đã hẹn giờ", "votes_unit": "phiếu", "img_too_big": "Mỗi hình ảnh tối đa 5MB", "img_type": "Định dạng hỗ trợ: jpeg / png / gif / webp", "reco_title": "Người dùng được đề xuất", "reco_all": "Tất cả", "reco_celeb": "Người nổi tiếng", "shared": "Sở thích chung", "matches": "chung", "celebrity": "Người nổi tiếng", "followers": "người theo dõi", "account_type": "Loại tài khoản", "type_general": "Thông thường", "type_celebrity": "Người nổi tiếng (nghệ sĩ giải trí, vận động viên, nhà sáng tạo, v.v.)", "interests_label": "Sở thích của bạn (chọn nhiều, tùy chọn)", "custom_ph": "Sở thích tùy chỉnh 1", "custom_ph2": "Sở thích tùy chỉnh 2", "custom_ph3": "Sở thích tùy chỉnh 3", "call": "Gọi", "calling": "Đang gọi…", "in_call": "Đang trong cuộc gọi", "incoming": "Cuộc gọi đến", "answer": "Trả lời", "decline": "Từ chối", "end_call": "Kết thúc", "offline": "Ngoại tuyến", "call_unavailable": "Người dùng đó đang ngoại tuyến", "call_rejected": "Người kia đã từ chối cuộc gọi", "call_ended": "Cuộc gọi đã kết thúc", "call_friends_only": "Cuộc gọi chỉ dành cho bạn bè (theo dõi lẫn nhau)", "call_time_up": "Đã đạt 10 phút. Cuộc gọi đã kết thúc.", "call_remaining": "Còn lại", "call_last_minute": "Còn khoảng 1 phút", "call_note": "Cuộc gọi thoại miễn phí giữa bạn bè (theo dõi lẫn nhau), tối đa 10 phút mỗi cuộc gọi. Một số môi trường mạng có thể không kết nối được.", "free_current": "Gói miễn phí (gói hiện tại)", "mic_error": "Cần quyền sử dụng micrô", "compose_ph": "Viết tự do", "link_ph": "Liên kết sản phẩm (https://…)", "price_ph": "Giá (ví dụ ¥1,000)", "pr_label": "Bài viết quảng cáo / PR", "post_btn": "Đăng", "tl_reco": "Đề xuất", "tl_follow": "Đang theo dõi", "tl_pr": "PR & Sản phẩm", "tl_latest": "Mới nhất", "tl_saved": "Đã lưu", "replies": "Trả lời", "reply_ph": "Viết trả lời", "reply_btn": "Trả lời", "plaza_title": "Quảng trường kinh doanh", "plaza_sub": "Đăng ký doanh nghiệp của bạn để mọi người tìm thấy cùng với bài viết của bạn.", "biz_pr": "Bài viết PR doanh nghiệp", "biz_form": "Đăng ký / chỉnh sửa doanh nghiệp của bạn", "biz_name_ph": "Tên doanh nghiệp", "biz_intro_ph": "Giới thiệu", "biz_url_ph": "Liên kết cửa hàng (https://…)", "save": "Lưu", "delete": "Xóa", "plans_title": "Loop Premium", "plans_note": "Tính năng thanh toán sắp ra mắt. Bạn sẽ không bị tính phí bây giờ.", "monthly": "Hàng tháng", "yearly": "Hàng năm (giảm 17%)", "per_month": "/tháng", "per_year": "/năm", "coming": "Sắp ra mắt", "warnings_title": "Thông báo từ đội ngũ", "warnings_sub": "Loop không bao giờ đóng băng tài khoản. Nhắc nhở về quy tắc sẽ đến đây.", "warnings_link": "Thông báo từ đội ngũ", "search_ph": "Tìm bài viết & người dùng", "trends": "Xu hướng", "about_loop": "Một mạng xã hội cho những người muốn kinh doanh. Không đóng băng tài khoản — đó là chính sách của Loop.", "terms": "Điều khoản", "privacy": "Chính sách quyền riêng tư", "tokushoho": "Thông báo pháp lý (Nhật Bản)", "login": "Đăng nhập", "register": "Đăng ký", "logout": "Đăng xuất", "cancel": "Hủy", "send": "Gửi", "display_ph": "Tên hiển thị", "id_ph": "Tên người dùng hoặc email", "pw_ph": "Mật khẩu (8+ ký tự)", "report_title": "Báo cáo bài viết", "report_sub": "Chúng tôi xem xét các báo cáo và bắt đầu bằng cảnh báo tới tác giả. Bài viết chỉ bị ẩn khi bất hợp pháp.", "report_ph": "Vui lòng mô tả lý do", "report": "Báo cáo", "follow": "Theo dõi", "following": "Đang theo dõi", "need_login": "Vui lòng đăng nhập trước", "no_posts": "Chưa có bài viết nào", "no_warnings": "Không có thông báo", "official": "Chính thức", "posts_unit": "bài viết", "edit_profile": "Chỉnh sửa hồ sơ", "bio_ph": "Tiểu sử", "to_register": "Mới ở đây? Đăng ký", "to_login": "Đã có tài khoản? Đăng nhập", "shop": "Xem cửa hàng"},
   'tr': {"nav_home": "Ana sayfa", "nav_free": "Serbest Alan", "nav_special": "Özel Alan", "nav_videos": "Videolar", "nav_plaza": "İş Meydanı", "nav_plans": "Premium", "nav_chat": "Sohbet", "add_video": "Video ekle", "video_too_big": "Video en fazla 50MB olmalıdır", "video_type": "Desteklenen biçimler: mp4 / webm / mov", "video_images_excl": "Video, görsellerle birlikte eklenemez", "share": "Paylaş", "share_title": "Bu gönderiyi paylaş", "copy_link": "Bağlantıyı kopyala", "copied": "Kopyalandı", "no_videos": "Henüz video gönderisi yok", "friend_search": "Arkadaş bul", "profile": "Profil", "legal": "Yasal bilgiler", "booth_title": "Serbest Alan", "booth_sub": "Herkesin ücretsiz kullanabileceği herkese açık bir pano. Gönderiler, takip durumuna bakılmaksızın herkese gösterilir ve herkes yanıt verebilir. Görsel ve müzik de ekleyebilirsiniz. Kullanımı ücretsizdir.", "booth_ph": "Alana yaz", "special_title": "Özel Alan", "special_sub": "Fotoğraf, GIF ve videolar için bir medya alanı — kendi müzik dosyanızı da ekleyebilirsiniz. Anketler ve zamanlanmış gönderiler dahildir. Kullanımı ücretsizdir.", "special_ph": "Fotoğrafınızla bir şeyler söyleyin (yalnızca görseller de olur)", "add_images": "Görsel ekle", "img_note": "En fazla 4 görsel, her biri 5MB (fotoğraf / GIF)", "add_music": "Müzik ekle", "attach_note": "Görseller: en fazla 4, her biri 5MB / Video: 1 dosya, en fazla 50MB (mp4 / webm / mov, görsellerle birlikte değil) / Müzik: 1 dosya, en fazla 10MB (mp3 / m4a / wav / ogg)", "nav_tracks": "Eser kaydet", "loop_library": "Loop Kitaplığı", "track_unavailable": "Bu eser şu anda kullanılamıyor", "music_tab_library": "Loop Kitaplığı", "music_tab_file": "Dosya yükle", "music_search_ph": "Başlığa veya sanatçıya göre ara", "music_file_sub": "Eklemek için kendi ses dosyanızı yükleyin (1 dosya, en fazla 10MB, mp3 / m4a / wav / ogg).", "music_file_btn": "Dosya seç", "attach_track": "Ekle", "register_my_track": "Kendi eserinizi kaydedin (içerik üreticileri ve ünlüler için)", "all_genres": "Tüm türler", "track_audio_too_big": "Ses en fazla 20MB olmalıdır", "track_video_too_big": "Video en fazla 50MB olmalıdır", "cat_all": "Tümü", "cat_music": "Müzik", "cat_voice": "Ses / sesli içerik (destek mesajları, tema sesleri vb.)", "cat_voice_short": "Ses / sesli", "cat_video_short": "Video eser", "cat_other": "Diğer", "cat_video": "Video eser (filmler, komedi skeçleri, performanslar vb.)", "program_artist": "Sanatçı Programı", "program_creator": "İçerik Üreticisi ve Ünlü Programı", "program_artist_short": "Sanatçı", "program_creator_short": "İçerik üreticisi / Ünlü", "program_artist_desc": "Müzik sanatçıları için: şarkılar ve ses eserleri gibi sesli eserleri listeleyin.", "program_creator_desc": "İçerik üreticileri ve ünlüler için — oyuncular, film yönetmenleri, komedyenler, sporcular ve daha fazlası: video eserleri (filmler, skeçler, performanslar vb.) ve ayrıca sesli eserleri listeleyin.", "tracks_title": "Eser kaydet (müzik, ses, video)", "tracks_sub": "Listelemeler iki programla çalışır: müzik sanatçıları Sanatçı Programını kullanır; içerik üreticileri ve ünlüler — oyuncular, film yönetmenleri, komedyenler, sporcular ve daha fazlası — İçerik Üreticisi ve Ünlü Programını kullanır. Listelenen eserler, her Loop kullanıcısı tarafından gönderilere eksiksiz eklenebilir.", "track_title_ph": "Başlık (eser / şarkı adı)", "track_artist_ph": "Üretici / sanatçı adı / künye", "track_genre_ph": "Tür (isteğe bağlı)", "track_audio_btn": "Ses dosyası seç", "track_video_btn": "Video dosyası seç", "track_artwork_btn": "Kapak görseli (isteğe bağlı)", "track_file_note": "Ses: en fazla 20MB (mp3 / m4a / wav / ogg) / Video: en fazla 50MB (mp4 / webm / mov) / Kapak: 1 görsel, en fazla 5MB (jpeg / png / gif / webp). Bir ses ya da bir video dosyası kaydedin.", "track_consent": "Bu eserin (müzik, ses veya video) gönderilere eklenmesi ve Loop içinde oynatılması / yayınlanması için gerekli haklara sahibim ve Loop’a bu kullanımı veriyorum.", "track_submit": "Listeleme için gönder", "my_tracks": "Kayıtlı eserleriniz", "admin_tracks": "Yönetici: listeleme yönetimi", "tracks_billing_note": "Faturalandırma yakında geliyor — şimdi sizden ücret alınmayacak. Listelemeler, ekip incelemesinin ardından başlar.", "track_fee_fmt": "Listeleme ücreti: program başına aylık ¥{fee}, sabit — sınırsız eser. Her iki programda da listeleme, her birinin ücretine tabidir.", "pay_btn": "Öde", "status_label": "Durum", "status_pending_payment": "Ödeme bekleniyor (henüz listelenmedi)", "status_active": "Listelendi", "status_hidden": "Gizlendi", "status_deleted": "Silindi", "no_tracks": "Henüz kayıtlı eser yok", "consent_required": "Lütfen hak lisansını kabul edin", "track_required": "Başlık, künye ve bir dosya (ses veya video) gereklidir", "apply": "Uygula", "audio_too_big": "Müzik en fazla 10MB olmalıdır", "audio_type": "Desteklenen biçimler: mp3 / m4a / wav / ogg", "emoji_btn": "Emoji", "emoji_recent": "Son kullanılanlar", "emoji_faces": "Yüzler ve duygular", "emoji_hearts": "Kalpler ve semboller", "emoji_animals": "Hayvanlar ve doğa", "emoji_food": "Yemek", "emoji_activity": "Etkinlikler ve spor", "emoji_travel": "Seyahat ve yerler", "emoji_objects": "Nesneler ve iş", "emoji_flags": "Bayraklar ve daha fazlası", "chat_title": "Sohbet", "chat_sub": "Arkadaşlar (karşılıklı takip) arasındaki sohbet ücretsizdir.", "chat_friends": "Arkadaşlar", "chat_no_convs": "Henüz konuşma yok. Bir arkadaşınızla başlatın.", "chat_no_friends": "Henüz arkadaş (karşılıklı takip) yok. Birbirinizi takip ettiğinizde sohbet ve aramalar açılır.", "chat_ph": "Mesaj yazın", "chat_send": "Gönder", "chat_read": "Okundu", "chat_back": "Konuşmalara dön", "chat_theme": "Arka plan", "chat_theme_blue": "Mavi", "chat_theme_pink": "Pembe", "chat_friends_only": "Sohbet yalnızca arkadaşlar (karşılıklı takip) içindir", "chat_start": "Sohbet", "chat_unread": "okunmadı", "chat_today": "Bugün", "chat_yesterday": "Dün", "add_poll": "Anket ekle", "add_option": "Seçenek ekle", "poll_option_ph": "Seçenek", "schedule_label": "Bu gönderiyi zamanla (isteğe bağlı)", "scheduled": "Zamanlandı", "votes_unit": "oy", "img_too_big": "Her görsel en fazla 5MB olmalıdır", "img_type": "Desteklenen biçimler: jpeg / png / gif / webp", "reco_title": "Önerilen kullanıcılar", "reco_all": "Tümü", "reco_celeb": "Ünlüler", "shared": "Ortak ilgi alanları", "matches": "ortak", "celebrity": "Ünlü", "followers": "takipçi", "account_type": "Hesap türü", "type_general": "Genel", "type_celebrity": "Ünlü (eğlence sanatçısı, sporcu, içerik üreticisi vb.)", "interests_label": "İlgi alanlarınız (çoklu seçim, isteğe bağlı)", "custom_ph": "Özel ilgi alanı 1", "custom_ph2": "Özel ilgi alanı 2", "custom_ph3": "Özel ilgi alanı 3", "call": "Ara", "calling": "Aranıyor…", "in_call": "Aramada", "incoming": "Gelen arama", "answer": "Yanıtla", "decline": "Reddet", "end_call": "Bitir", "offline": "Çevrimdışı", "call_unavailable": "O kullanıcı çevrimdışı", "call_rejected": "Diğer kişi aramayı reddetti", "call_ended": "Arama sona erdi", "call_friends_only": "Aramalar yalnızca arkadaşlar (karşılıklı takip) içindir", "call_time_up": "10 dakikaya ulaşıldı. Arama sona erdi.", "call_remaining": "Kalan", "call_last_minute": "Yaklaşık 1 dakika kaldı", "call_note": "Arkadaşlar (karşılıklı takip) arasında ücretsiz sesli aramalar, arama başına en fazla 10 dakika. Bazı ağ ortamlarında bağlantı kurulamayabilir.", "free_current": "Ücretsiz plan (mevcut plan)", "mic_error": "Mikrofon izni gereklidir", "compose_ph": "Özgürce yazın", "link_ph": "Ürün bağlantısı (https://…)", "price_ph": "Fiyat (örn. ¥1.000)", "pr_label": "Reklam / PR gönderisi", "post_btn": "Gönder", "tl_reco": "Önerilen", "tl_follow": "Takip edilenler", "tl_pr": "PR ve Ürünler", "tl_latest": "En yeniler", "tl_saved": "Kaydedilenler", "replies": "Yanıtlar", "reply_ph": "Yanıt yazın", "reply_btn": "Yanıtla", "plaza_title": "İş Meydanı", "plaza_sub": "İşletmenizi kaydedin ki insanlar onu gönderilerinizle birlikte bulsun.", "biz_pr": "İş PR gönderileri", "biz_form": "İşletmenizi kaydedin / düzenleyin", "biz_name_ph": "İşletme adı", "biz_intro_ph": "Tanıtım", "biz_url_ph": "Mağaza bağlantısı (https://…)", "save": "Kaydet", "delete": "Sil", "plans_title": "Loop Premium", "plans_note": "Faturalandırma yakında geliyor. Şimdi sizden ücret alınmayacak.", "monthly": "Aylık", "yearly": "Yıllık (%17 indirim)", "per_month": "/ay", "per_year": "/yıl", "coming": "Yakında", "warnings_title": "Ekipten bildirimler", "warnings_sub": "Loop hesapları asla dondurmaz. Kural hatırlatmaları buraya gelir.", "warnings_link": "Ekipten bildirimler", "search_ph": "Gönderi ve kullanıcı ara", "trends": "Trendler", "about_loop": "İş yapmak isteyenler için bir SNS. Hesap dondurma yok — Loop’un politikası budur.", "terms": "Koşullar", "privacy": "Gizlilik Politikası", "tokushoho": "Yasal bildirim (Japonya)", "login": "Giriş yap", "register": "Kaydol", "logout": "Çıkış yap", "cancel": "İptal", "send": "Gönder", "display_ph": "Görünen ad", "id_ph": "Kullanıcı adı veya e-posta", "pw_ph": "Şifre (8+ karakter)", "report_title": "Gönderiyi bildir", "report_sub": "Bildirimleri inceleriz ve yazara bir uyarıyla başlarız. Gönderiler yalnızca yasa dışıysa gizlenir.", "report_ph": "Lütfen nedeni açıklayın", "report": "Bildir", "follow": "Takip et", "following": "Takip ediliyor", "need_login": "Lütfen önce giriş yapın", "no_posts": "Henüz gönderi yok", "no_warnings": "Bildirim yok", "official": "Resmî", "posts_unit": "gönderi", "edit_profile": "Profili düzenle", "bio_ph": "Hakkında", "to_register": "Burada yeni misiniz? Kaydolun", "to_login": "Hesabınız var mı? Giriş yapın", "shop": "Mağazayı ziyaret et"}
 };
+/* Supported UI languages. `name` is the language's own name, shown in the
+   language menu. Any key missing from a language falls back to English,
+   then Japanese (see t()). */
+const LANGS = [
+  { code:'ja', name:'日本語' },
+  { code:'en', name:'English' },
+  { code:'zh-CN', name:'简体中文' },
+  { code:'zh-TW', name:'繁體中文' },
+  { code:'ko', name:'한국어' },
+  { code:'es', name:'Español' },
+  { code:'pt', name:'Português' },
+  { code:'fr', name:'Français' },
+  { code:'de', name:'Deutsch' },
+  { code:'it', name:'Italiano' },
+  { code:'ru', name:'Русский' },
+  { code:'ar', name:'العربية' },
+  { code:'hi', name:'हिन्दी' },
+  { code:'id', name:'Bahasa Indonesia' },
+  { code:'th', name:'ไทย' },
+  { code:'vi', name:'Tiếng Việt' },
+  { code:'tr', name:'Türkçe' },
+];
+const RTL_LANGS = new Set(['ar']);
+const LOCALES = { ja:'ja-JP', en:'en-US', 'zh-CN':'zh-CN', 'zh-TW':'zh-TW', ko:'ko-KR', es:'es-ES',
+  pt:'pt-BR', fr:'fr-FR', de:'de-DE', it:'it-IT', ru:'ru-RU', ar:'ar-EG', hi:'hi-IN', id:'id-ID',
+  th:'th-TH', vi:'vi-VN', tr:'tr-TR' };
+const loc = () => LOCALES[lang] || 'en-US';
+const langName = (code) => (LANGS.find(l => l.code === code) || LANGS[0]).name;
 let lang = localStorage.getItem('loop_lang') || 'ja';
-const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.ja[k] || k;
+if (!LANGS.some(l => l.code === lang)) lang = 'ja';
+const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || I18N.ja[k] || k;
 function applyI18n() {
   document.documentElement.lang = lang;
+  document.documentElement.dir = RTL_LANGS.has(lang) ? 'rtl' : 'ltr';
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
-  document.getElementById('langBtn').textContent = lang === 'ja' ? 'EN' : '日本語';
+  document.getElementById('langBtn').textContent = '🌐 ' + langName(lang);
+  document.querySelectorAll('#langMenu button').forEach(b => {
+    b.classList.toggle('active', b.dataset.lang === lang);
+  });
 }
 
 /* ------------------------------- state --------------------------------- */
@@ -966,7 +1023,7 @@ async function api(method, path, body) {
   return data;
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 'en-US', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
+const fmtTime = (iso) => new Date(iso).toLocaleString(loc(), { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
 
 /* ------------------------------- views --------------------------------- */
 let currentView = 'home';
@@ -1799,7 +1856,7 @@ document.getElementById('replyBtn').addEventListener('click', async () => {
 async function loadPlaza() {
   const chips = document.getElementById('catChips');
   chips.innerHTML = [''].concat(CATS).map(c =>
-    `<span class="chip ${plazaCat === c ? 'active' : ''}" data-cat="${esc(c)}">${c || (lang === 'ja' ? 'すべて' : 'All')}</span>`).join('');
+    `<span class="chip ${plazaCat === c ? 'active' : ''}" data-cat="${esc(c)}">${c || t('cat_all')}</span>`).join('');
   chips.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => { plazaCat = ch.dataset.cat; loadPlaza(); }));
   try {
     const data = await api('GET', '/api/plaza' + (plazaCat ? '?category=' + encodeURIComponent(plazaCat) : ''));
@@ -2696,7 +2753,7 @@ function chatTimeLabel(iso) {
   const d = new Date(iso);
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString(lang === 'ja' ? 'ja-JP' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return d.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
   return fmtTime(iso);
 }
 function chatDayKey(iso) { return new Date(iso).toDateString(); }
@@ -2705,7 +2762,7 @@ function chatDayLabel(iso) {
   const today = new Date(); const yday = new Date(Date.now() - 86400000);
   if (d.toDateString() === today.toDateString()) return t('chat_today');
   if (d.toDateString() === yday.toDateString()) return t('chat_yesterday');
-  return d.toLocaleDateString(lang === 'ja' ? 'ja-JP' : 'en-US', { month: 'numeric', day: 'numeric', weekday: 'short' });
+  return d.toLocaleDateString(loc(), { month: 'numeric', day: 'numeric', weekday: 'short' });
 }
 
 function convRowHtml(c) {
@@ -2782,7 +2839,7 @@ function renderChatHead() {
   if (n) n.addEventListener('click', () => openProfile(n.dataset.user));
 }
 function chatMsgHtml(m) {
-  const time = new Date(m.created_at).toLocaleTimeString(lang === 'ja' ? 'ja-JP' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+  const time = new Date(m.created_at).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
   if (me && m.sender_id === me.id) {
     return `<div class="cmsg me" data-mid="${m.id}">
       <div class="cmeta"><span class="cread">${m.read_at ? t('chat_read') : ''}</span><span>${time}</span></div>
@@ -2994,10 +3051,29 @@ document.addEventListener('click', (ev) => {
 });
 
 /* --------------------------------- misc --------------------------------- */
-document.getElementById('langBtn').addEventListener('click', () => {
-  lang = lang === 'ja' ? 'en' : 'ja';
+/* Language menu: pick any supported UI language; the choice is stored on
+   this device and restored on the next visit. */
+const langMenu = document.getElementById('langMenu');
+langMenu.innerHTML = LANGS.map(l =>
+  `<button type="button" data-lang="${l.code}">${esc(l.name)}</button>`).join('');
+function setLang(code) {
+  if (!LANGS.some(l => l.code === code)) return;
+  lang = code;
   localStorage.setItem('loop_lang', lang);
+  langMenu.classList.add('hidden');
   applyI18n(); loadTimeline(currentTl); loadTrends();
+  if (currentView === 'plans') loadPlans();
+  if (currentView === 'discover') loadDiscRecommended();
+}
+langMenu.querySelectorAll('button').forEach(b => {
+  b.addEventListener('click', () => setLang(b.dataset.lang));
+});
+document.getElementById('langBtn').addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  langMenu.classList.toggle('hidden');
+});
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('.lang-wrap')) langMenu.classList.add('hidden');
 });
 
 applyI18n();
