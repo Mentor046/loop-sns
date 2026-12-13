@@ -46,8 +46,13 @@ CREATE TABLE IF NOT EXISTS posts (
   link_url   TEXT,
   price_text TEXT,
   is_pr      BOOLEAN DEFAULT FALSE,
-  -- 'home' = normal timelines, 'free' = the free booth (public board).
-  board      TEXT NOT NULL DEFAULT 'home' CHECK (board IN ('home','free')),
+  -- 'home' = normal timelines, 'free' = the free booth (public board for
+  -- text posts), 'special' = the special booth (media-centred board with
+  -- images, polls and scheduled posts).
+  board      TEXT NOT NULL DEFAULT 'home' CHECK (board IN ('home','free','special')),
+  -- Scheduled posts (special booth): hidden from everyone but the author
+  -- until this time is reached. NULL = published immediately.
+  publish_at TIMESTAMPTZ,
   parent_id  INTEGER REFERENCES posts(id) ON DELETE CASCADE,
   -- Moderation: a post may be hidden ONLY when it is illegal content.
   -- There is deliberately no column or code path for suspending accounts.
@@ -108,6 +113,34 @@ CREATE TABLE IF NOT EXISTS warnings (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
+-- Images attached to special-booth posts. Kept in the database (bytea) at
+-- this scale and served through GET /api/media/:id.
+CREATE TABLE IF NOT EXISTS media (
+  id         SERIAL PRIMARY KEY,
+  post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mime       TEXT NOT NULL,
+  data       BYTEA NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Polls on special-booth posts: 2-4 options stored as a JSON array,
+-- exactly one vote per user (enforced by the primary key).
+CREATE TABLE IF NOT EXISTS polls (
+  id         SERIAL PRIMARY KEY,
+  post_id    INTEGER UNIQUE NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  options    JSONB NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS poll_votes (
+  poll_id      INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_index INTEGER NOT NULL,
+  created_at   TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (poll_id, user_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_parent ON posts (parent_id);
@@ -119,7 +152,14 @@ CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows (followee_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS interests JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_celebrity BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS board TEXT NOT NULL DEFAULT 'home';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ;
+-- Widen the board CHECK on databases created when only 'home'/'free'
+-- existed. Dropping and re-adding the same-named constraint is idempotent.
+ALTER TABLE posts DROP CONSTRAINT IF EXISTS posts_board_check;
+ALTER TABLE posts ADD CONSTRAINT posts_board_check CHECK (board IN ('home','free','special'));
 CREATE INDEX IF NOT EXISTS idx_posts_board ON posts (board, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_media_post ON media (post_id, id);
+CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id);
 `;
 
 async function migrate() {
