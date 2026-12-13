@@ -113,8 +113,8 @@ CREATE TABLE IF NOT EXISTS warnings (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- Attachments on posts: images (special booth, free booth and home posts)
--- and one music file (free booth and home posts). Kept in the database
+-- Attachments on posts: images, one music file and one video file
+-- (home, free booth and special booth posts). Kept in the database
 -- (bytea) at this scale and served through GET /api/media/:id. The kind
 -- column tells the player apart from the image grid.
 CREATE TABLE IF NOT EXISTS media (
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS media (
   post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   mime       TEXT NOT NULL,
-  kind       TEXT NOT NULL DEFAULT 'image' CHECK (kind IN ('image','audio')),
+  kind       TEXT NOT NULL DEFAULT 'image' CHECK (kind IN ('image','audio','video')),
   data       BYTEA NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now()
 );
@@ -191,7 +191,7 @@ CREATE INDEX IF NOT EXISTS idx_posts_board ON posts (board, created_at DESC);
 -- existing rows are images, which is exactly the default.
 ALTER TABLE media ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'image';
 ALTER TABLE media DROP CONSTRAINT IF EXISTS media_kind_check;
-ALTER TABLE media ADD CONSTRAINT media_kind_check CHECK (kind IN ('image','audio'));
+ALTER TABLE media ADD CONSTRAINT media_kind_check CHECK (kind IN ('image','audio','video'));
 CREATE INDEX IF NOT EXISTS idx_media_post ON media (post_id, id);
 CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id);
 -- Track audio / artwork rows are not attached to a post, so media.post_id
