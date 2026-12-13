@@ -305,7 +305,7 @@ function validateMedia(input) {
   return { items };
 }
 
-/* Music attachments (home / free booth): one file per post, at most 10MB,
+/* Music attachments (all boards): one file per post, at most 10MB,
    mp3 / m4a / wav / ogg. Browsers report the same format under several
    mime names (audio/x-m4a, audio/wave, ...), so declared types are first
    mapped to a format kind; the canonical mime of that kind is what gets
@@ -392,9 +392,9 @@ app.post('/api/posts', authRequired, async (req, res) => {
   }
 
   /* Attachments live on top-level posts only (replies never carry them):
-     images in every board, one music file on home / free-booth posts.
-     Polls and scheduling remain special-booth only; fields a board does
-     not support are ignored. */
+     images and one music file in every board. Polls and scheduling
+     remain special-booth only; fields a board does not support are
+     ignored. */
   let mediaItems = [];
   let audioItem = null;
   let pollOptions = null;
@@ -403,11 +403,9 @@ app.post('/api/posts', authRequired, async (req, res) => {
     const mv = validateMedia(media);
     if (mv.error) return res.status(400).json({ error: mv.error });
     mediaItems = mv.items;
-    if (postBoard !== 'special') {
-      const av = validateAudio(audio);
-      if (av.error) return res.status(400).json({ error: av.error });
-      audioItem = av.item;
-    }
+    const av = validateAudio(audio);
+    if (av.error) return res.status(400).json({ error: av.error });
+    audioItem = av.item;
     if (postBoard === 'special') {
       const pv = validatePoll(poll);
       if (pv.error) return res.status(400).json({ error: pv.error });
