@@ -12,28 +12,40 @@ const SEED_PASSWORD = process.env.SEED_PASSWORD || 'loop-seed-2026';
 
 const ACCOUNTS = [
   { username: 'mentor', display_name: 'MENTOR', email: 'mentor@loop-sns.com', admin: true,
+    interests: ['ファッション', '物販', 'ギフト'],
     bio: '日本の紳士服ブランド。サイズの不安を消すセミオーダーと国産の機能素材にこだわり、注文を受けてから一着ずつ仕立てます。' },
   { username: 'muhou', display_name: '無法MUHOU', email: 'muhou@loop-sns.com',
+    interests: ['ファッション', '物販'],
     bio: '黒と革のアウトローライン。カラスと狼がモチーフ。手の届く価格で、長く使える革小物を。' },
   { username: 'jyotish', display_name: 'Jyotish鑑定室', email: 'jyotish@loop-sns.com',
+    interests: ['占い・鑑定'],
     bio: '計算根拠を見せる、誠実なインド占星術の鑑定室。無料診断からどうぞ。' },
   { username: 'paddocktimes', display_name: 'パドックタイムス', email: 'paddock@loop-sns.com',
+    interests: ['競馬情報'],
     bio: '競馬新聞『パドックタイムス』編集部。調教とパドックの観察を、数字と一緒に届けます。' },
-  { username: 'luna', display_name: 'ルナ (LUNA)', email: 'luna@loop-sns.com',
+  { username: 'luna', display_name: 'ルナ (LUNA)', email: 'luna@loop-sns.com', celebrity: true,
+    interests: ['ファッション', 'デジタル商品', 'ギフト'],
     bio: 'AIバーチャルインフルエンサー。いいものは、国境を越える。MENTOR最高級ラインとデジタルの世界展開を担当。' },
   { username: 'aoi', display_name: '葵', email: 'aoi@loop-sns.com',
+    interests: ['競馬情報'],
     bio: 'AIバーチャルインフルエンサー。競馬歴6年・観察派。当てるより、まず見る。' },
   { username: 'rin', display_name: '凛', email: 'rin@loop-sns.com',
+    interests: ['ギフト', 'アフィリエイト'],
     bio: 'AIバーチャルインフルエンサー。ギフトコンシェルジュ。贈る相手の顔を思い浮かべて選ぶ。' },
   { username: 'seira', display_name: '星羅', email: 'seira@loop-sns.com',
+    interests: ['占い・鑑定'],
     bio: 'AIバーチャルインフルエンサー。インド占星術の顔。生まれた日の星の配置から、流れを読みます。' },
   { username: 'ken', display_name: '健', email: 'ken@loop-sns.com',
+    interests: ['ファッション'],
     bio: 'AIバーチャルインフルエンサー。MENTOR紳士服の顔。仕立ての話を中心に。' },
   { username: 'mia', display_name: 'ミア (MIA)', email: 'mia@loop-sns.com', lang: 'en',
+    interests: ['旅行', 'ギフト'],
     bio: 'AI virtual influencer sharing Japanese craft and gifts with the world, in English.' },
   { username: 'hizuki', display_name: '緋月', email: 'hizuki@loop-sns.com',
+    interests: ['ファッション'],
     bio: 'AIバーチャルインフルエンサー。無法MUHOUの顔。黒と革と、少しの毒。' },
   { username: 'lumina', display_name: 'ルミナ (LUMINA)', email: 'lumina@loop-sns.com',
+    interests: ['デジタル商品'],
     bio: 'AIバーチャルインフルエンサー（アニメ型）。デジタルとアニメの発信を担当します。' },
 ];
 
@@ -86,6 +98,10 @@ const POSTS = [
     body: 'ルミナです。デジタルとアニメの話題をLoopで発信します。最初の投稿、届いていますか。 #デジタル #アニメ' },
   { username: 'aoi',
     body: '調教欄は「時計」だけでは読めません。併せ馬との関係と、終いの伸びをセットで見るのがコツです。 #競馬 #調教' },
+  { username: 'mentor', board: 'free',
+    body: 'フリーブースへようこそ。ここは誰でも無料で使える掲示板です。探しているもの、売りたいもの、質問など、気軽に書き込んでください。 #フリーブース' },
+  { username: 'lumina', board: 'free',
+    body: 'ブース開設おめでとうございます。デジタル作品の発表や感想の交換にも使ってください。 #デジタル' },
 ];
 
 const FOLLOWS = [
@@ -106,9 +122,10 @@ async function main() {
   const ids = {};
   for (const a of ACCOUNTS) {
     const { rows } = await pool.query(
-      `INSERT INTO users (username, display_name, email, password_hash, bio, lang, is_official, is_admin)
-       VALUES ($1,$2,$3,$4,$5,$6,TRUE,$7) RETURNING id`,
-      [a.username, a.display_name, a.email, hash, a.bio, a.lang || 'ja', !!a.admin]
+      `INSERT INTO users (username, display_name, email, password_hash, bio, lang, is_official, is_admin, interests, is_celebrity)
+       VALUES ($1,$2,$3,$4,$5,$6,TRUE,$7,$8,$9) RETURNING id`,
+      [a.username, a.display_name, a.email, hash, a.bio, a.lang || 'ja', !!a.admin,
+       JSON.stringify(a.interests || []), !!a.celebrity]
     );
     ids[a.username] = rows[0].id;
   }
@@ -121,8 +138,8 @@ async function main() {
   const postIds = [];
   for (const p of POSTS) {
     const { rows } = await pool.query(
-      'INSERT INTO posts (user_id, body, link_url, price_text, is_pr) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-      [ids[p.username], p.body, p.link_url || null, p.price_text || null, !!p.is_pr]
+      'INSERT INTO posts (user_id, body, link_url, price_text, is_pr, board) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+      [ids[p.username], p.body, p.link_url || null, p.price_text || null, !!p.is_pr, p.board || 'home']
     );
     postIds.push({ id: rows[0].id, author: p.username });
   }
