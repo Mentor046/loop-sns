@@ -1287,6 +1287,164 @@ app.post('/api/admin/dismiss-report', authRequired, adminRequired, async (req, r
 });
 
 /* --------------------- voice calls (WebRTC signaling) -------------------- */
+/* ------------------------- direct chat (1-to-1) -------------------------
+   LINE-style direct messages between friends (mutual follows), free of
+   charge. Sending is refused server-side unless the two users are
+   friends (areFriends is defined with the call signaling below and is
+   hoisted). A sent message is pushed to the recipient over the existing
+   WebSocket as { type: 'chat', message } when they are online
+   (sendToUser is likewise hoisted), and is always readable afterwards
+   through the REST history. Opening a conversation marks the partner's
+   messages as read and notifies the partner with { type: 'chat-read' }
+   so their client can show the read receipt. Chat content is never
+   inspected; the no-freeze policy applies as everywhere else. */
+
+const CHAT_BODY_MAX = 2000;
+const CHAT_HISTORY_LIMIT = 200;
+
+function chatMessageJson(row) {
+  return {
+    id: row.id,
+    sender_id: row.sender_id,
+    recipient_id: row.recipient_id,
+    body: row.body,
+    created_at: row.created_at,
+    read_at: row.read_at,
+  };
+}
+
+/* Mark everything `partnerId` sent to `meId` as read; returns the count. */
+async function markChatRead(meId, partnerId) {
+  const { rowCount } = await pool.query(
+    `UPDATE messages SET read_at = now()
+     WHERE sender_id = $1 AND recipient_id = $2 AND read_at IS NULL`,
+    [partnerId, meId]
+  );
+  return rowCount;
+}
+
+/* Conversation list: one row per partner with the latest message and the
+   unread count, newest first — plus the full friends list (mutual
+   follows) so the client can offer "start a chat" for friends who have
+   no conversation yet. */
+app.get('/api/chats', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const { rows } = await pool.query(
+    `SELECT u.id, u.username, u.display_name, u.is_official, u.is_celebrity,
+            lm.body AS last_body, lm.created_at AS last_at,
+            lm.sender_id AS last_sender_id, lm.read_at AS last_read_at,
+            (SELECT COUNT(*)::int FROM messages
+              WHERE sender_id = u.id AND recipient_id = $1
+                AND read_at IS NULL) AS unread
+     FROM (
+       SELECT CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END AS partner_id
+       FROM messages
+       WHERE sender_id = $1 OR recipient_id = $1
+       GROUP BY partner_id
+     ) p
+     JOIN users u ON u.id = p.partner_id
+     JOIN LATERAL (
+       SELECT body, created_at, sender_id, read_at FROM messages
+       WHERE (sender_id = $1 AND recipient_id = p.partner_id)
+          OR (sender_id = p.partner_id AND recipient_id = $1)
+       ORDER BY id DESC LIMIT 1
+     ) lm ON TRUE
+     ORDER BY lm.created_at DESC, u.id`,
+    [meId]
+  );
+  const { rows: friends } = await pool.query(
+    `SELECT u.id, u.username, u.display_name, u.is_official, u.is_celebrity
+     FROM follows f1
+     JOIN follows f2
+       ON f2.follower_id = f1.followee_id AND f2.followee_id = f1.follower_id
+     JOIN users u ON u.id = f1.followee_id
+     WHERE f1.follower_id = $1
+     ORDER BY u.display_name, u.id`,
+    [meId]
+  );
+  const totalUnread = rows.reduce((n, r) => n + (r.unread || 0), 0);
+  res.json({ conversations: rows, friends, total_unread: totalUnread });
+});
+
+/* History with one partner. Opening the conversation marks the
+   partner's messages as read (and tells the partner over WS). */
+app.get('/api/chats/:userId', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const partnerId = Number(req.params.userId);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === meId) {
+    return res.status(400).json({ error: 'invalid user' });
+  }
+  const { rows: users } = await pool.query(
+    'SELECT id, username, display_name, is_official, is_celebrity FROM users WHERE id = $1',
+    [partnerId]
+  );
+  if (!users.length) return res.status(404).json({ error: 'user not found' });
+  const friend = await areFriends(meId, partnerId);
+  const marked = await markChatRead(meId, partnerId);
+  if (marked > 0) sendToUser(partnerId, { type: 'chat-read', by: meId });
+  const { rows } = await pool.query(
+    `SELECT id, sender_id, recipient_id, body, created_at, read_at
+     FROM messages
+     WHERE (sender_id = $1 AND recipient_id = $2)
+        OR (sender_id = $2 AND recipient_id = $1)
+     ORDER BY id DESC LIMIT ${CHAT_HISTORY_LIMIT}`,
+    [meId, partnerId]
+  );
+  res.json({
+    partner: { ...users[0], is_friend: friend },
+    messages: rows.reverse().map(chatMessageJson),
+  });
+});
+
+/* Mark the partner's messages as read without fetching the history
+   (used when a message arrives over WS while the conversation is open). */
+app.post('/api/chats/:userId/read', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const partnerId = Number(req.params.userId);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === meId) {
+    return res.status(400).json({ error: 'invalid user' });
+  }
+  const marked = await markChatRead(meId, partnerId);
+  if (marked > 0) sendToUser(partnerId, { type: 'chat-read', by: meId });
+  res.json({ ok: true, marked });
+});
+
+/* Send a message. Friends only — refused server-side otherwise. */
+app.post('/api/chats/:userId', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const partnerId = Number(req.params.userId);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === meId) {
+    return res.status(400).json({ error: 'invalid user' });
+  }
+  const body = String((req.body && req.body.body) || '').trim();
+  if (!body) return res.status(400).json({ error: 'empty message' });
+  if (body.length > CHAT_BODY_MAX) {
+    return res.status(400).json({ error: 'message too long' });
+  }
+  const { rows: users } = await pool.query(
+    'SELECT id FROM users WHERE id = $1', [partnerId]
+  );
+  if (!users.length) return res.status(404).json({ error: 'user not found' });
+  if (!(await areFriends(meId, partnerId))) {
+    return res.status(403).json({ error: 'chat_friends_only' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO messages (sender_id, recipient_id, body)
+     VALUES ($1, $2, $3)
+     RETURNING id, sender_id, recipient_id, body, created_at, read_at`,
+    [meId, partnerId, body]
+  );
+  const message = chatMessageJson(rows[0]);
+  sendToUser(partnerId, {
+    type: 'chat',
+    message,
+    from: meId,
+    fromName: req.user.display_name,
+    fromUsername: req.user.username,
+  });
+  res.status(201).json({ message });
+});
+
 /* Free 1-to-1 voice calls between friends. "Friends" means a mutual
    follow: each user follows the other. The server enforces this at
    signaling time — a call offer between non-friends is refused before
