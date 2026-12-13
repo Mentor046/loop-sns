@@ -54,6 +54,15 @@ render.yaml     Render Blueprint（Web Starter + Postgres Basic）
 - サブスク画面: Free ¥0 / Plus ¥1,580 / Premium ¥5,280 / Super ¥19,800 / Ultra ¥40,800（年額17%オフ表示）
   - Free プランは投稿・コメント・いいね・リポスト・保存、友達サーチとおすすめユーザー、フリーブース、ビジネス広場への登録、興味カテゴリ設定が無料で使える範囲として明記。認証バッジ・2,000字投稿・返信の優先表示は有料特典として区別
   - **決済はスタブ**です（Stripe審査中）。「近日公開」表示のみで、課金は一切発生しません。
+- アーティスト参加型カタログ（有料掲載）: 独立系アーティストに加えて、著名人カテゴリ（芸能人・スポーツ選手・クリエイター、`users.is_celebrity`）のユーザーも対象に、自分の楽曲・音声コンテンツを有料で掲載できる仕組み（ドロワーメニューの「楽曲・音声を登録」）。掲載されたコンテンツは全ユーザーが投稿に全曲・全編添付できる。一般ユーザーの持ち込みファイル添付（従来機能）とは併存する
+  - 登録: 音声ファイル（mp3 / m4a / wav / ogg、20MBまで）・タイトル・名義・ジャンル（任意）・ジャケット画像（任意）に加え、種別（`tracks.category`: `music` = 楽曲 / `voice` = ボイス・音声コンテンツ（応援メッセージ・テーマボイス等） / `other` = その他）を選択する。**権利許諾チェック必須**（投稿への添付とLoop内での再生・配信に必要な権利を持ち、その利用をLoopに許諾すること。同意日時は `tracks.consent_at` に記録）。音声とジャケットは `media` テーブルに `post_id = NULL` の行として保存され、配信はトラック専用エンドポイント経由のみ（ステータスで出し分け）
+  - 掲載料: **1曲あたり月額 ¥980（提案価格）**。定数は `src/server.js` の `TRACK_LISTING`（PLANS の直下）1箇所で管理する。変更する場合はここだけを書き換える
+  - **決済はスタブ**: `POST /api/tracks/:id/pay` は現状 503「近日公開」を返し、楽曲は `status = 'pending_payment'`（掲載待ち）で保存される。**Stripe 接続時の差し替え場所はここ**（サブスクの `POST /api/plans/:id/subscribe` と同じ接続点パターン）。支払い完了後は Webhook 等で `status = 'active'` にする想定。決済開始前でも、運営が権利確認した楽曲は管理者APIで掲載開始できる
+  - ステータス遷移: `pending_payment`（申請直後。ライブラリに出ず添付も不可）→ `active`（掲載中）／ `hidden`（運営による非表示）／ `deleted`（登録者本人が削除）。管理者は `GET /api/admin/tracks` と `POST /api/admin/tracks/:id/status`（`active` / `hidden` / `pending_payment`）で切り替えでき、登録画面内の「運営用：掲載管理」カードからも操作できる。これは掲載単位のスイッチで、アカウントには一切触れない（凍結なし方針と整合）
+  - ライブラリと添付: `GET /api/music/library?q=&genre=&category=` が `active` の楽曲だけを返す（種別での絞り込み対応）。各投稿欄の「音楽を追加」はピッカー（モーダル）になり、「Loopライブラリ」タブで検索して添付、「ファイルを持ち込む」タブで従来のアップロード添付ができる。添付は `posts.music` に `{type:'library', trackId, title, artist, category, artwork}` を保存し、再生は `GET /api/tracks/:id/stream`（Range対応）が都度ステータスを確認して配信する。楽曲が削除・非表示になると再生できなくなり、投稿の音楽カードは「この楽曲・音声は現在利用できません」と表示する
+  - 音楽カード表示: 「Loopライブラリ」表記・種別ラベル・アーティスト名・ジャケットを表示し、アーティスト名から本人のプロフィールへリンクする。掲載者が著名人ユーザーの場合は、ライブラリのカードと投稿の音楽カードの両方に既存の「著名人」バッジを出す
+  - 登録者本人の管理: 「自分の登録コンテンツ」一覧（状態・掲載料つき）から削除可能（他人の楽曲は削除不可）。`POST /api/tracks/:id/pay` の支払いボタンも同じ一覧にある（現状は 503 の案内）
+  - 利用規約 第8条に「楽曲・音声コンテンツの登録と掲載について」（JA/EN）を追加済み
 - JA / EN 切替（UI文字列）
 - モデレーション: 通報 → 管理者の警告 → 違法コンテンツのみ投稿単位で非表示（`POST /api/admin/hide-post` は理由が `illegal:` で始まる場合のみ実行可能）
 
@@ -88,7 +97,7 @@ seed アカウント（パスワードは `SEED_PASSWORD`、既定 `loop-seed-20
 3. デプロイ完了後、Shell またはワンオフジョブで `npm run seed` を実行する。
 4. Web Service の Settings > Custom Domains で `loop-sns.com` を追加し、XServerドメイン側に Render が提示する DNS レコード（CNAME / A）を設定する。
 5. seed アカウントのパスワードを変更する。
-6. Stripe の審査完了後、決済を実装する（現状はスタブ。`src/server.js` の PLANS と `/api/plans/:id/subscribe` が接続点）。
+6. Stripe の審査完了後、決済を実装する（現状はスタブ。接続点は `src/server.js` の PLANS と `/api/plans/:id/subscribe`（サブスク）、および `TRACK_LISTING` と `/api/tracks/:id/pay`（楽曲掲載料））。
 
 ## 注意
 
