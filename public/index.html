@@ -36,6 +36,14 @@
   .phandle{color:var(--muted);font-size:.85rem}
   .ptime{color:var(--muted);font-size:.8rem;margin-left:auto}
   .badge{font-size:.68rem;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:.05rem .35rem}
+  .cbadge{font-size:.68rem;background:#5b4bc4;color:#fff;border-radius:6px;padding:.1rem .4rem;font-weight:700}
+  .ichip{display:inline-block;border:1px solid var(--line);background:#f4f7f4;border-radius:999px;padding:.05rem .5rem;font-size:.72rem;color:var(--green);margin:0 .25rem .3rem 0}
+  .ucard{border-bottom:1px solid var(--line);padding:.7rem 0}
+  .ucard:last-child{border-bottom:none}
+  #callBar{position:fixed;left:50%;transform:translateX(-50%);bottom:1rem;background:var(--green);color:#fff;border-radius:999px;padding:.55rem 1.1rem;display:none;align-items:center;gap:.8rem;z-index:60;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:94vw;flex-wrap:wrap;justify-content:center}
+  #callBar.open{display:flex}
+  #callBar button{background:#fff;color:var(--green);border:none;border-radius:999px;padding:.35rem .9rem;cursor:pointer;font-weight:700}
+  #callBar .note{font-size:.68rem;opacity:.85;width:100%;text-align:center}
   .pr{font-size:.68rem;background:#c0392b;color:#fff;border-radius:6px;padding:.1rem .4rem;font-weight:700}
   .bizchip{font-size:.7rem;background:#eef4ee;border:1px solid var(--line);border-radius:999px;padding:.1rem .5rem;color:var(--green);cursor:pointer}
   .pbody{white-space:pre-wrap;word-break:break-word;margin:.35rem 0}
@@ -65,6 +73,7 @@
     <div class="logo">L<span>oo</span>p</div>
     <nav class="main">
       <button data-view="home" class="active" data-i18n="nav_home">ホーム</button>
+      <button data-view="free" data-i18n="nav_free">フリーブース</button>
       <button data-view="plaza" data-i18n="nav_plaza">ビジネス広場</button>
       <button data-view="plans" data-i18n="nav_plans">プレミアム</button>
     </nav>
@@ -100,6 +109,27 @@
         <button data-tl="saved" data-i18n="tl_saved">保存済み</button>
       </div>
       <div class="card" id="feed"></div>
+    </div>
+
+    <!-- FREE BOOTH -->
+    <div id="view-free" class="hidden">
+      <div class="card">
+        <h2 data-i18n="booth_title">フリーブース</h2>
+        <p class="muted" data-i18n="booth_sub">誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。利用は無料です。</p>
+        <textarea id="boothBody" maxlength="2000" data-i18n-ph="booth_ph" placeholder="ブースに書き込む"></textarea>
+        <div class="row" style="margin-top:.5rem">
+          <input type="url" id="boothLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
+          <input type="text" id="boothPrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
+        </div>
+        <div class="row" style="margin-top:.5rem">
+          <label class="muted"><input type="checkbox" id="boothPr"> <span data-i18n="pr_label">広告・PR投稿</span></label>
+          <span class="muted" id="boothCount">0 / 500</span>
+          <div class="spacer"></div>
+          <button class="btn" id="boothPostBtn" data-i18n="post_btn">投稿する</button>
+        </div>
+        <div class="err" id="boothErr"></div>
+      </div>
+      <div class="card" id="boothFeed"></div>
     </div>
 
     <!-- PROFILE -->
@@ -178,6 +208,13 @@
       <input type="text" id="searchBox" data-i18n-ph="search_ph" placeholder="検索（投稿・ユーザー）">
       <div id="searchResults" style="margin-top:.6rem"></div>
     </div>
+    <div class="card" id="recoCard">
+      <h3 data-i18n="reco_title">おすすめのユーザー</h3>
+      <div>
+        <span class="chip active" id="recoAll" data-i18n="reco_all">すべて</span><span class="chip" id="recoCeleb" data-i18n="reco_celeb">著名人</span>
+      </div>
+      <div id="recoList"><span class="muted" data-i18n="need_login">ログインが必要です</span></div>
+    </div>
     <div class="card">
       <h3 data-i18n="trends">トレンド</h3>
       <div id="trendList" class="muted">…</div>
@@ -206,6 +243,20 @@
       <div style="height:.5rem"></div>
       <input type="text" id="regDisplay" data-i18n-ph="display_ph" placeholder="表示名">
       <div style="height:.5rem"></div>
+      <label class="muted" data-i18n="account_type">アカウント種別</label>
+      <select id="regType">
+        <option value="general" data-i18n="type_general">一般</option>
+        <option value="celebrity" data-i18n="type_celebrity">著名人（芸能人・スポーツ選手・クリエイター等）</option>
+      </select>
+      <div style="height:.5rem"></div>
+      <label class="muted" data-i18n="interests_label">興味のあるジャンル（複数選択可・任意）</label>
+      <div id="regInterests" style="margin-top:.3rem"></div>
+      <input type="text" class="regCustom" data-i18n-ph="custom_ph" placeholder="自由入力の興味 1">
+      <div style="height:.4rem"></div>
+      <input type="text" class="regCustom" data-i18n-ph="custom_ph2" placeholder="自由入力の興味 2">
+      <div style="height:.4rem"></div>
+      <input type="text" class="regCustom" data-i18n-ph="custom_ph3" placeholder="自由入力の興味 3">
+      <div style="height:.5rem"></div>
     </div>
     <input type="text" id="authId" data-i18n-ph="id_ph" placeholder="ユーザー名またはメール">
     <div style="height:.5rem"></div>
@@ -219,6 +270,27 @@
     </div>
   </div>
 </div>
+
+<!-- INCOMING CALL MODAL -->
+<div class="modal" id="callModal">
+  <div class="box">
+    <h2 data-i18n="incoming">着信中</h2>
+    <p id="callFrom" style="font-size:1.1rem;font-weight:700"></p>
+    <p class="muted" data-i18n="call_note">無料の音声通話です。ネットワーク環境によっては繋がらない場合があります。</p>
+    <div class="row" style="margin-top:.6rem">
+      <button class="btn" id="callAnswer" data-i18n="answer">応答</button>
+      <button class="btn sub" id="callDecline" data-i18n="decline">拒否</button>
+    </div>
+  </div>
+</div>
+
+<!-- CALL BAR -->
+<div id="callBar">
+  <span id="callStatus"></span><span id="callTimer">00:00</span>
+  <button id="callEnd" data-i18n="end_call">終了</button>
+  <span class="note" data-i18n="call_note">無料の音声通話です。ネットワーク環境によっては繋がらない場合があります。</span>
+</div>
+<audio id="remoteAudio" autoplay></audio>
 
 <!-- REPORT MODAL -->
 <div class="modal" id="reportModal">
@@ -238,7 +310,19 @@
 'use strict';
 /* ------------------------------- i18n ---------------------------------- */
 const I18N = {
-  ja: { nav_home:'ホーム', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+    booth_title:'フリーブース', booth_sub:'誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。利用は無料です。',
+    booth_ph:'ブースに書き込む',
+    reco_title:'おすすめのユーザー', reco_all:'すべて', reco_celeb:'著名人', shared:'共通の興味',
+    matches:'件一致', celebrity:'著名人', followers:'フォロワー',
+    account_type:'アカウント種別', type_general:'一般', type_celebrity:'著名人（芸能人・スポーツ選手・クリエイター等）',
+    interests_label:'興味のあるジャンル（複数選択可・任意）',
+    custom_ph:'自由入力の興味 1', custom_ph2:'自由入力の興味 2', custom_ph3:'自由入力の興味 3',
+    call:'通話', calling:'発信中…', in_call:'通話中', incoming:'着信中', answer:'応答', decline:'拒否',
+    end_call:'終了', offline:'オフライン', call_unavailable:'相手がオフラインのため繋がりません',
+    call_rejected:'相手が通話を拒否しました', call_ended:'通話が終了しました',
+    call_note:'無料の音声通話です。ネットワーク環境によっては繋がらない場合があります。',
+    free_current:'無料プラン（現在のプラン）', mic_error:'マイクの許可が必要です',
     compose_ph:'いま何を売っていますか？ 何を探していますか？', link_ph:'商品リンク（https://…）',
     price_ph:'価格（例 ¥1,000）', pr_label:'広告・PR投稿', post_btn:'投稿する',
     tl_reco:'おすすめ', tl_follow:'フォロー中', tl_pr:'PR・商品', tl_latest:'最新', tl_saved:'保存済み',
@@ -259,7 +343,19 @@ const I18N = {
     need_login:'ログインが必要です', no_posts:'投稿がありません', no_warnings:'お知らせはありません',
     official:'公式', posts_unit:'件の投稿', edit_profile:'プロフィールを編集', bio_ph:'自己紹介',
     to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
-  en: { nav_home:'Home', nav_plaza:'Business Plaza', nav_plans:'Premium',
+  en: { nav_home:'Home', nav_free:'Free Booth', nav_plaza:'Business Plaza', nav_plans:'Premium',
+    booth_title:'Free Booth', booth_sub:'A public board anyone can use for free. Posts are shown to everyone regardless of follows, and everyone can reply.',
+    booth_ph:'Post to the booth',
+    reco_title:'Recommended users', reco_all:'All', reco_celeb:'Public figures', shared:'Shared interests',
+    matches:'in common', celebrity:'Public figure', followers:'followers',
+    account_type:'Account type', type_general:'General', type_celebrity:'Public figure (entertainer, athlete, creator, etc.)',
+    interests_label:'Your interests (multiple choice, optional)',
+    custom_ph:'Custom interest 1', custom_ph2:'Custom interest 2', custom_ph3:'Custom interest 3',
+    call:'Call', calling:'Calling…', in_call:'In call', incoming:'Incoming call', answer:'Answer', decline:'Decline',
+    end_call:'End', offline:'Offline', call_unavailable:'That user is offline',
+    call_rejected:'The other person declined the call', call_ended:'Call ended',
+    call_note:'Free voice call. Some network environments may not connect.',
+    free_current:'Free plan (current plan)', mic_error:'Microphone permission is required',
     compose_ph:'What are you selling? What are you looking for?', link_ph:'Product link (https://…)',
     price_ph:'Price (e.g. ¥1,000)', pr_label:'Ad / PR post', post_btn:'Post',
     tl_reco:'Recommended', tl_follow:'Following', tl_pr:'PR & Products', tl_latest:'Latest', tl_saved:'Saved',
@@ -299,6 +395,28 @@ let currentPostId = null;
 let reportTargetId = null;
 const CATS = ['物販','アフィリエイト','占い・鑑定','競馬情報','デジタル商品','サービス','その他'];
 let plazaCat = '';
+/* Interest presets (kept in sync with INTEREST_CATEGORIES in src/server.js). */
+const INTEREST_CATS = [
+  '競馬情報', '占い・鑑定', '占い・スピリチュアル', 'ファッション', '美容', 'ギフト',
+  '旅行', 'グルメ', 'デジタル商品', 'アフィリエイト', '物販', 'サービス',
+  'ビジネス', 'テクノロジー', '音楽', '映画・ドラマ', 'アニメ', 'ゲーム',
+  'スポーツ', '野球', 'サッカー', 'アート', '読書', 'ペット', '車',
+  '釣り', 'キャンプ', 'その他',
+];
+/* Renders selectable interest chips into a container; returns a Set of the
+   currently selected preset categories. */
+function buildInterestPicker(container, selected) {
+  const set = new Set(selected || []);
+  container.innerHTML = INTEREST_CATS.map(c =>
+    `<span class="chip ${set.has(c) ? 'active' : ''}" data-int="${esc(c)}">${esc(c)}</span>`).join('');
+  container.querySelectorAll('[data-int]').forEach(ch => ch.addEventListener('click', () => {
+    const v = ch.dataset.int;
+    if (set.has(v)) { set.delete(v); ch.classList.remove('active'); }
+    else { set.add(v); ch.classList.add('active'); }
+  }));
+  return set;
+}
+const celebBadge = (u) => u && u.is_celebrity ? `<span class="cbadge">${t('celebrity')}</span>` : '';
 
 async function api(method, path, body) {
   const r = await fetch(path, {
@@ -315,13 +433,14 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 
 
 /* ------------------------------- views --------------------------------- */
 function show(view) {
-  ['home','profile','post','plaza','plans','warnings'].forEach(v => {
+  ['home','free','profile','post','plaza','plans','warnings'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('nav.main button').forEach(b => {
     b.classList.toggle('active', b.dataset.view === view);
   });
   if (view === 'home') loadTimeline(currentTl);
+  if (view === 'free') loadBooth();
   if (view === 'plaza') loadPlaza();
   if (view === 'plans') loadPlans();
   if (view === 'warnings') loadWarnings();
@@ -335,7 +454,7 @@ function postHtml(p) {
   return `<div class="post" data-id="${p.id}">
     <div class="phead">
       <span class="pname" data-user="${esc(p.username)}" style="cursor:pointer">${esc(p.display_name)}</span>
-      ${p.is_official ? `<span class="badge">${t('official')}</span>` : ''}
+      ${p.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(p)}
       <span class="phandle">@${esc(p.username)}</span>${biz}
       <span class="ptime">${fmtTime(p.created_at)}</span>
     </div>
@@ -408,6 +527,101 @@ document.getElementById('postBtn').addEventListener('click', async () => {
   } catch (e) { err.textContent = e.message; }
 });
 
+/* ----------------------------- free booth ------------------------------- */
+async function loadBooth() {
+  const feed = document.getElementById('boothFeed');
+  feed.innerHTML = '<span class="muted">…</span>';
+  try {
+    const data = await api('GET', '/api/timeline/free');
+    feed.innerHTML = data.posts.length ? data.posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindPosts(feed);
+  } catch (e) { feed.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+const boothBody = document.getElementById('boothBody');
+boothBody.addEventListener('input', () => {
+  document.getElementById('boothCount').textContent = boothBody.value.length + ' / 500';
+});
+document.getElementById('boothPostBtn').addEventListener('click', async () => {
+  const err = document.getElementById('boothErr'); err.textContent = '';
+  if (!me) return openAuth('login');
+  try {
+    await api('POST', '/api/posts', {
+      body: boothBody.value,
+      linkUrl: document.getElementById('boothLink').value || undefined,
+      priceText: document.getElementById('boothPrice').value || undefined,
+      isPr: document.getElementById('boothPr').checked,
+      board: 'free',
+    });
+    boothBody.value = ''; document.getElementById('boothLink').value = '';
+    document.getElementById('boothPrice').value = ''; document.getElementById('boothPr').checked = false;
+    document.getElementById('boothCount').textContent = '0 / 500';
+    loadBooth();
+  } catch (e) { err.textContent = e.message; }
+});
+
+/* --------------------------- user cards --------------------------------- */
+/* Shared renderer for friend search / recommended users / search results. */
+function userCardHtml(u) {
+  const shared = (u.shared_interests && u.shared_interests.length)
+    ? `<div class="muted">${t('shared')}: ${u.shared_interests.map(esc).join(' ・ ')}（${u.match_count} ${t('matches')}）</div>` : '';
+  const ints = (!u.shared_interests && u.interests && u.interests.length)
+    ? `<div>${u.interests.map(i => `<span class="ichip">${esc(i)}</span>`).join('')}</div>` : '';
+  const canCall = me && u.id !== me.id;
+  return `<div class="ucard" data-uid="${u.id}">
+    <div class="phead">
+      <span class="pname" data-user="${esc(u.username)}" style="cursor:pointer">${esc(u.display_name)}</span>
+      ${u.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(u)}
+      <span class="phandle">@${esc(u.username)}</span>
+    </div>
+    ${u.bio ? `<div class="pbody">${esc(u.bio)}</div>` : ''}
+    ${shared}${ints}
+    <div class="row" style="margin-top:.35rem">
+      <span class="muted">${u.follower_count ?? 0} ${t('followers')}</span>
+      <div class="spacer"></div>
+      ${canCall ? `<button class="btn sub" data-call="${u.id}" ${onlineSet.has(u.id) ? '' : 'disabled'}>📞 ${t('call')}</button>` : ''}
+      ${me && u.id !== me.id ? `<button class="btn ${u.is_following ? 'sub' : ''}" data-follow="${u.id}">${u.is_following ? t('following') : t('follow')}</button>` : ''}
+    </div>
+    ${canCall && !onlineSet.has(u.id) ? `<div class="muted">${t('offline')}</div>` : ''}
+  </div>`;
+}
+function bindUserCards(container) {
+  container.querySelectorAll('[data-user]').forEach(n => n.addEventListener('click', () => openProfile(n.dataset.user)));
+  container.querySelectorAll('[data-follow]').forEach(btn => btn.addEventListener('click', async () => {
+    try {
+      const r = await api('POST', '/api/users/' + btn.dataset.follow + '/follow');
+      btn.textContent = r.following ? t('following') : t('follow');
+      btn.classList.toggle('sub', r.following);
+    } catch (e) { alert(e.message); }
+  }));
+  container.querySelectorAll('[data-call]').forEach(btn => btn.addEventListener('click', () => {
+    const card = btn.closest('[data-uid]');
+    const nameEl = card ? card.querySelector('.pname') : null;
+    startCall(Number(btn.dataset.call), nameEl ? nameEl.textContent : '');
+  }));
+}
+let recoCelebOnly = false;
+async function loadRecommended() {
+  const list = document.getElementById('recoList');
+  if (!me) { list.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  try {
+    const data = await api('GET', '/api/users/recommended' + (recoCelebOnly ? '?type=celebrity' : ''));
+    list.innerHTML = data.users.length ? data.users.map(userCardHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindUserCards(list);
+  } catch (e) { list.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+document.getElementById('recoAll').addEventListener('click', () => {
+  recoCelebOnly = false;
+  document.getElementById('recoAll').classList.add('active');
+  document.getElementById('recoCeleb').classList.remove('active');
+  loadRecommended();
+});
+document.getElementById('recoCeleb').addEventListener('click', () => {
+  recoCelebOnly = true;
+  document.getElementById('recoCeleb').classList.add('active');
+  document.getElementById('recoAll').classList.remove('active');
+  loadRecommended();
+});
+
 /* ------------------------------ profile -------------------------------- */
 async function openProfile(username) {
   show('profile');
@@ -417,10 +631,14 @@ async function openProfile(username) {
   try {
     const { user, posts } = await api('GET', '/api/users/' + encodeURIComponent(username));
     const mine = me && me.id === user.id;
+    const userInterests = Array.isArray(user.interests) ? user.interests : [];
+    const presetSel = userInterests.filter(i => INTEREST_CATS.includes(i));
+    const customSel = userInterests.filter(i => !INTEREST_CATS.includes(i));
     card.innerHTML = `
       <div class="phead"><span class="pname" style="font-size:1.2rem">${esc(user.display_name)}</span>
-      ${user.is_official ? `<span class="badge">${t('official')}</span>` : ''}<span class="phandle">@${esc(user.username)}</span></div>
+      ${user.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(user)}<span class="phandle">@${esc(user.username)}</span></div>
       <p>${esc(user.bio || '')}</p>
+      ${userInterests.length ? `<p>${userInterests.map(i => `<span class="ichip">${esc(i)}</span>`).join('')}</p>` : ''}
       <p class="muted">${user.follower_count} followers ・ ${user.following_count} following</p>
       ${user.business_name ? `<p><span class="bizchip">${esc(user.business_name)} ・ ${esc(user.business_category)}</span><br><span class="muted">${esc(user.business_intro || '')}</span>
       ${user.business_shop_url ? `<br><a href="${esc(user.business_shop_url)}" target="_blank" rel="noopener">${t('shop')}</a>` : ''}</p>` : ''}
@@ -428,9 +646,27 @@ async function openProfile(username) {
         <div id="editProfileForm" class="hidden" style="margin-top:.6rem">
           <input type="text" id="epName" value="${esc(user.display_name)}">
           <div style="height:.5rem"></div><textarea id="epBio" placeholder="${t('bio_ph')}">${esc(user.bio || '')}</textarea>
+          <div style="height:.5rem"></div>
+          <label class="muted">${t('account_type')}</label>
+          <select id="epType">
+            <option value="general" ${user.is_celebrity ? '' : 'selected'}>${t('type_general')}</option>
+            <option value="celebrity" ${user.is_celebrity ? 'selected' : ''}>${t('type_celebrity')}</option>
+          </select>
+          <div style="height:.5rem"></div>
+          <label class="muted">${t('interests_label')}</label>
+          <div id="epInterests" style="margin-top:.3rem"></div>
+          <input type="text" class="epCustom" placeholder="${t('custom_ph')}" value="${esc(customSel[0] || '')}">
+          <div style="height:.4rem"></div>
+          <input type="text" class="epCustom" placeholder="${t('custom_ph2')}" value="${esc(customSel[1] || '')}">
+          <div style="height:.4rem"></div>
+          <input type="text" class="epCustom" placeholder="${t('custom_ph3')}" value="${esc(customSel[2] || '')}">
           <div class="row" style="margin-top:.5rem"><button class="btn" id="epSave">${t('save')}</button></div>
         </div>`
-      : me ? `<button class="btn ${user.is_following ? 'sub' : ''}" id="followBtn">${user.is_following ? t('following') : t('follow')}</button>` : ''}`;
+      : me ? `<div class="row">
+          <button class="btn ${user.is_following ? 'sub' : ''}" id="followBtn">${user.is_following ? t('following') : t('follow')}</button>
+          <button class="btn sub" id="callBtn" ${onlineSet.has(user.id) ? '' : 'disabled'}>📞 ${t('call')}</button>
+          ${onlineSet.has(user.id) ? '' : `<span class="muted">${t('offline')}</span>`}
+        </div>` : ''}`;
     list.innerHTML = posts.length ? posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
     bindPosts(list);
     const fb = document.getElementById('followBtn');
@@ -439,11 +675,24 @@ async function openProfile(username) {
       fb.textContent = r.following ? t('following') : t('follow');
       fb.classList.toggle('sub', r.following);
     });
+    const cb = document.getElementById('callBtn');
+    if (cb) cb.addEventListener('click', () => startCall(user.id, user.display_name));
     const eb = document.getElementById('editProfileBtn');
-    if (eb) eb.addEventListener('click', () => document.getElementById('editProfileForm').classList.toggle('hidden'));
+    let epSet = null;
+    if (eb) eb.addEventListener('click', () => {
+      document.getElementById('editProfileForm').classList.toggle('hidden');
+      if (!epSet) epSet = buildInterestPicker(document.getElementById('epInterests'), presetSel);
+    });
     const es = document.getElementById('epSave');
     if (es) es.addEventListener('click', async () => {
-      const r = await api('PATCH', '/api/me', { displayName: document.getElementById('epName').value, bio: document.getElementById('epBio').value });
+      const customs = [...document.querySelectorAll('.epCustom')].map(i => i.value).filter(v => v.trim());
+      const r = await api('PATCH', '/api/me', {
+        displayName: document.getElementById('epName').value,
+        bio: document.getElementById('epBio').value,
+        accountType: document.getElementById('epType').value,
+        interests: epSet ? [...epSet] : presetSel,
+        customInterests: customs,
+      });
       me = r.user; localStorage.setItem('loop_user', JSON.stringify(me)); renderAuth(); openProfile(me.username);
     });
   } catch (e) { card.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
@@ -520,9 +769,17 @@ async function loadPlans() {
   const data = await api('GET', '/api/plans');
   const cycle = document.querySelector('input[name=cycle]:checked').value;
   document.getElementById('planList').innerHTML = data.plans.map(p => {
+    const perks = (lang === 'ja' ? p.perks_ja : p.perks_en).map(x => `<li>${esc(x)}</li>`).join('');
+    if (p.id === 'free') {
+      const note = lang === 'ja' ? p.note_ja : p.note_en;
+      return `<div class="plan"><h3>${esc(p.name)}</h3>
+        <div class="amt">¥0</div>
+        <ul>${perks}</ul>
+        ${note ? `<p class="muted">${esc(note)}</p>` : ''}
+        <button class="btn" disabled>${t('free_current')}</button></div>`;
+    }
     const amt = cycle === 'yearly' ? p.yearly : p.monthly;
     const unit = cycle === 'yearly' ? t('per_year') : t('per_month');
-    const perks = (lang === 'ja' ? p.perks_ja : p.perks_en).map(x => `<li>${esc(x)}</li>`).join('');
     return `<div class="plan"><h3>${esc(p.name)}</h3>
       <div class="amt">¥${amt.toLocaleString()}<span class="muted" style="font-size:.9rem">${unit}</span></div>
       <ul>${perks}</ul>
@@ -551,10 +808,10 @@ document.getElementById('searchBox').addEventListener('input', (e) => {
     if (!q) { box.innerHTML = ''; return; }
     const data = await api('GET', '/api/search?q=' + encodeURIComponent(q));
     box.innerHTML =
-      data.users.map(u => `<div class="post"><span class="pname" data-user="${esc(u.username)}" style="cursor:pointer">${esc(u.display_name)}</span> <span class="phandle">@${esc(u.username)}</span></div>`).join('') +
+      data.users.map(userCardHtml).join('') +
       data.posts.map(postHtml).join('');
     bindPosts(box);
-    box.querySelectorAll('[data-user]').forEach(n => n.addEventListener('click', () => openProfile(n.dataset.user)));
+    bindUserCards(box);
   }, 300);
 });
 async function loadTrends() {
@@ -566,10 +823,14 @@ async function loadTrends() {
 
 /* --------------------------------- auth --------------------------------- */
 let authMode = 'login';
+let regInterestSet = null;
 function openAuth(mode) {
   authMode = mode;
   document.getElementById('authModal').classList.add('open');
   document.getElementById('regFields').style.display = mode === 'register' ? '' : 'none';
+  if (mode === 'register' && !regInterestSet) {
+    regInterestSet = buildInterestPicker(document.getElementById('regInterests'), []);
+  }
   document.getElementById('authId').placeholder = mode === 'register' ? 'email' : t('id_ph');
   document.getElementById('authTitle').textContent = mode === 'register' ? t('register') : t('login');
   document.getElementById('authSwitch').textContent = mode === 'register' ? t('to_login') : t('to_register');
@@ -588,6 +849,9 @@ document.getElementById('authSubmit').addEventListener('click', async () => {
         email: document.getElementById('authId').value.trim(),
         password: document.getElementById('authPw').value,
         lang,
+        accountType: document.getElementById('regType').value,
+        interests: regInterestSet ? [...regInterestSet] : [],
+        customInterests: [...document.querySelectorAll('.regCustom')].map(i => i.value).filter(v => v.trim()),
       });
     } else {
       data = await api('POST', '/api/auth/login', {
@@ -605,12 +869,14 @@ document.getElementById('authSubmit').addEventListener('click', async () => {
 function renderAuth() {
   const area = document.getElementById('authArea');
   if (me) {
+    connectWs(); loadRecommended();
     area.innerHTML = `<button class="ghost" id="meBtn">@${esc(me.username)}</button><button class="btn sub" id="logoutBtn">${t('logout')}</button>`;
     document.getElementById('meBtn').addEventListener('click', () => openProfile(me.username));
     document.getElementById('logoutBtn').addEventListener('click', async () => {
       await api('POST', '/api/auth/logout').catch(() => {});
       token = ''; me = null;
       localStorage.removeItem('loop_token'); localStorage.removeItem('loop_user');
+      disconnectWs();
       renderAuth(); show('home');
     });
   } else {
@@ -629,6 +895,180 @@ document.getElementById('reportSubmit').addEventListener('click', async () => {
     document.getElementById('reportModal').classList.remove('open');
     document.getElementById('reportReason').value = '';
   } catch (e) { err.textContent = e.message; }
+});
+
+/* ------------------------------ voice calls ------------------------------ */
+/* Free 1-to-1 voice calls over WebRTC (audio only). The server relays
+   signaling only; media is peer-to-peer via a public STUN server.
+   There is no TURN server, so strict NATs may fail to connect —
+   the call UI carries that note. */
+let ws = null;
+let onlineSet = new Set();
+let pc = null;               // RTCPeerConnection while a call is active
+let localStream = null;
+let callPeerId = null;       // the other user's id
+let callState = 'idle';      // idle | outgoing | incoming | connected
+let pendingOffer = null;     // SDP offer waiting for the user to answer
+let pendingIce = [];         // ICE candidates received before remote desc
+let callTimerInt = null;
+let callStartedAt = 0;
+
+function connectWs() {
+  if (!token || ws) return;
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  ws = new WebSocket(proto + location.host + '/ws?token=' + encodeURIComponent(token));
+  ws.addEventListener('message', (ev) => {
+    let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    handleSignal(msg);
+  });
+  ws.addEventListener('close', () => { ws = null; onlineSet = new Set(); refreshCallButtons(); });
+}
+function disconnectWs() {
+  endCall(false);
+  if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+  onlineSet = new Set();
+}
+function wsSendMsg(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function refreshCallButtons() {
+  document.querySelectorAll('[data-call]').forEach(b => {
+    b.disabled = !onlineSet.has(Number(b.dataset.call));
+  });
+  const cb = document.getElementById('callBtn');
+  if (cb) { /* profile call button state is refreshed on next profile open */ }
+}
+
+async function handleSignal(msg) {
+  if (msg.type === 'presence') {
+    onlineSet = new Set(msg.online || []);
+    refreshCallButtons();
+    return;
+  }
+  if (msg.type === 'call-offer') {
+    if (callState !== 'idle') { wsSendMsg({ type: 'call-reject', to: msg.from }); return; }
+    callState = 'incoming';
+    callPeerId = msg.from;
+    pendingOffer = msg.offer;
+    pendingIce = [];
+    document.getElementById('callFrom').textContent = (msg.fromName || msg.fromUsername || '') + ' (@' + (msg.fromUsername || '') + ')';
+    document.getElementById('callModal').classList.add('open');
+    return;
+  }
+  if (msg.type === 'call-answer' && callState === 'outgoing' && pc) {
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+    for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch (e) {} }
+    pendingIce = [];
+    setCallConnected();
+    return;
+  }
+  if (msg.type === 'ice') {
+    const cand = msg.candidate ? new RTCIceCandidate(msg.candidate) : null;
+    if (!cand) return;
+    if (pc && pc.remoteDescription) { try { await pc.addIceCandidate(cand); } catch (e) {} }
+    else pendingIce.push(cand);
+    return;
+  }
+  if (msg.type === 'call-reject') { alert(t('call_rejected')); endCall(false); return; }
+  if (msg.type === 'call-unavailable') { alert(t('call_unavailable')); endCall(false); return; }
+  if (msg.type === 'call-end' || msg.type === 'call-cancel') {
+    document.getElementById('callModal').classList.remove('open');
+    endCall(false);
+    return;
+  }
+}
+
+function newPeerConnection() {
+  const conn = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  conn.addEventListener('icecandidate', (e) => {
+    if (e.candidate && callPeerId) wsSendMsg({ type: 'ice', to: callPeerId, candidate: e.candidate.toJSON() });
+  });
+  conn.addEventListener('track', (e) => {
+    document.getElementById('remoteAudio').srcObject = e.streams[0];
+  });
+  return conn;
+}
+async function getMic() {
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  return localStream;
+}
+function showCallBar(statusText) {
+  document.getElementById('callStatus').textContent = statusText;
+  document.getElementById('callBar').classList.add('open');
+}
+function startTimer() {
+  callStartedAt = Date.now();
+  const el = document.getElementById('callTimer');
+  el.textContent = '00:00';
+  clearInterval(callTimerInt);
+  callTimerInt = setInterval(() => {
+    const s = Math.floor((Date.now() - callStartedAt) / 1000);
+    el.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 500);
+}
+function setCallConnected() {
+  callState = 'connected';
+  showCallBar(t('in_call'));
+  startTimer();
+}
+async function startCall(userId, name) {
+  if (!me) return openAuth('login');
+  if (callState !== 'idle') return;
+  try {
+    await getMic();
+  } catch (e) { alert(t('mic_error')); return; }
+  callPeerId = userId;
+  callState = 'outgoing';
+  pendingIce = [];
+  pc = newPeerConnection();
+  localStream.getTracks().forEach(tr => pc.addTrack(tr, localStream));
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  wsSendMsg({ type: 'call-offer', to: userId, offer });
+  showCallBar(t('calling') + ' ' + (name || ''));
+}
+async function answerCall() {
+  document.getElementById('callModal').classList.remove('open');
+  try {
+    await getMic();
+  } catch (e) {
+    wsSendMsg({ type: 'call-reject', to: callPeerId });
+    resetCallState();
+    alert(t('mic_error'));
+    return;
+  }
+  pc = newPeerConnection();
+  localStream.getTracks().forEach(tr => pc.addTrack(tr, localStream));
+  await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+  for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch (e) {} }
+  pendingIce = [];
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  wsSendMsg({ type: 'call-answer', to: callPeerId, answer });
+  pendingOffer = null;
+  setCallConnected();
+}
+function resetCallState() {
+  if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+  if (localStream) { localStream.getTracks().forEach(tr => tr.stop()); localStream = null; }
+  document.getElementById('remoteAudio').srcObject = null;
+  document.getElementById('callBar').classList.remove('open');
+  clearInterval(callTimerInt);
+  callState = 'idle';
+  callPeerId = null;
+  pendingOffer = null;
+  pendingIce = [];
+}
+function endCall(notify) {
+  if (notify && callPeerId) {
+    wsSendMsg({ type: callState === 'connected' ? 'call-end' : 'call-cancel', to: callPeerId });
+  }
+  resetCallState();
+}
+document.getElementById('callEnd').addEventListener('click', () => endCall(true));
+document.getElementById('callAnswer').addEventListener('click', answerCall);
+document.getElementById('callDecline').addEventListener('click', () => {
+  document.getElementById('callModal').classList.remove('open');
+  if (callPeerId) wsSendMsg({ type: 'call-reject', to: callPeerId });
+  resetCallState();
 });
 
 /* --------------------------------- misc --------------------------------- */
