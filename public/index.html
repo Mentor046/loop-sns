@@ -152,6 +152,45 @@
   .trow img{width:52px;height:52px;border-radius:8px;object-fit:cover;border:1px solid var(--line);flex:none}
   .trow .minfo{flex:1;min-width:0}
   .trow audio{width:100%;margin-top:.3rem}
+  /* Direct chat (LINE-style): conversation list + conversation screen */
+  .chat-unread{background:var(--pink);color:#fff;font-size:.68rem;font-weight:800;border-radius:999px;min-width:19px;height:19px;display:inline-flex;align-items:center;justify-content:center;padding:0 .32rem;flex:none;line-height:1}
+  .hbtn .chat-unread{margin-left:.15rem}
+  .dnav .chat-unread{margin-left:auto}
+  .chat-item{display:flex;gap:.6rem;align-items:center;padding:.65rem .25rem;border-bottom:1px solid var(--line);cursor:pointer;border-radius:8px}
+  .chat-item:last-child{border-bottom:none}
+  .chat-item:hover{background:#f7f9fc}
+  .chat-item .cinfo{flex:1;min-width:0}
+  .chat-item .cprev{color:var(--muted);font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chat-item .ctime{color:var(--muted);font-size:.72rem;flex:none;text-align:right}
+  .friend-item{display:flex;gap:.6rem;align-items:center;padding:.55rem .25rem;border-bottom:1px solid var(--line)}
+  .friend-item:last-child{border-bottom:none}
+  .chat-card{padding:0;overflow:hidden}
+  .chat-top{display:flex;align-items:center;gap:.5rem;padding:.6rem .8rem;border-bottom:1px solid var(--line);background:#fff}
+  .chat-top .pname{font-size:1rem}
+  .chat-theme{display:flex;gap:.3rem;align-items:center}
+  .chat-theme button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:.3rem .7rem;cursor:pointer;font-size:.8rem;color:#333}
+  .chat-theme button.active[data-ctheme="blue"]{background:#8DA7C9;border-color:#8DA7C9;color:#fff;font-weight:700}
+  .chat-theme button.active[data-ctheme="pink"]{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:700}
+  .chat-wrap{padding:.7rem .6rem .6rem}
+  .chat-wrap.theme-blue{background:#8DA7C9}
+  .chat-wrap.theme-pink{background:#FBDCEB}
+  .chat-msgs{display:flex;flex-direction:column;gap:.5rem;max-height:56vh;overflow-y:auto;padding:.15rem .1rem .3rem;-webkit-overflow-scrolling:touch}
+  .cday{text-align:center;margin:.25rem 0}
+  .cday span{background:rgba(0,0,0,.22);color:#fff;font-size:.68rem;border-radius:999px;padding:.18rem .65rem}
+  .cmsg{display:flex;align-items:flex-end;gap:.4rem}
+  .cmsg.me{justify-content:flex-end}
+  .cmsg .bubble{max-width:72%;padding:.5rem .7rem;border-radius:16px;white-space:pre-wrap;word-break:break-word;line-height:1.45;font-size:.95rem;box-shadow:0 1px 1px rgba(0,0,0,.08)}
+  .cmsg .bubble.mine{background:var(--pink);color:#fff;border-bottom-right-radius:4px}
+  .cmsg .bubble.theirs{background:#fff;color:#222;border-bottom-left-radius:4px}
+  .cmsg .ccol{display:flex;flex-direction:column;max-width:calc(100% - 40px)}
+  .cmsg .crow{display:flex;align-items:flex-end;gap:.35rem}
+  .cmsg .cname{font-size:.7rem;color:rgba(0,0,0,.62);margin:0 0 .15rem .25rem}
+  .cmeta{display:flex;flex-direction:column;justify-content:flex-end;font-size:.62rem;color:rgba(0,0,0,.55);line-height:1.35;flex:none;padding-bottom:.1rem;white-space:nowrap}
+  .cmsg.me .cmeta{align-items:flex-end;text-align:right}
+  .chat-input{display:flex;gap:.5rem;align-items:flex-end;padding-top:.55rem}
+  .chat-input textarea{min-height:44px;max-height:110px;flex:1}
+  .chat-input .emoji-panel{background:#fff}
+  .chat-wrap .emoji-panel{margin-top:.5rem}
 </style>
 </head>
 <body>
@@ -162,6 +201,7 @@
     </div>
     <div class="logo" id="logoBtn">Loop</div>
     <div class="bar-right">
+      <button class="hbtn" id="chatBtn">✉️<span class="hlabel" data-i18n="nav_chat">チャット</span><span class="chat-unread hidden" id="chatBadge">0</span></button>
       <button class="hbtn" id="followersBtn">👥<span class="hlabel" data-i18n="followers">フォロワー</span></button>
       <button class="hbtn" id="searchBtn">🔍<span class="hlabel" data-i18n="friend_search">友達検索</span></button>
     </div>
@@ -177,6 +217,7 @@
     <button data-view="free">💬 <span data-i18n="nav_free">フリーブース</span></button>
     <button data-view="special">📷 <span data-i18n="nav_special">専用ブース</span></button>
     <button data-view="videos">🎬 <span data-i18n="nav_videos">動画</span></button>
+    <button data-view="chats">✉️ <span data-i18n="nav_chat">チャット</span><span class="chat-unread hidden" id="drawerChatBadge">0</span></button>
     <button data-view="plaza">🏢 <span data-i18n="nav_plaza">ビジネス広場</span></button>
     <button data-view="plans">💎 <span data-i18n="nav_plans">プレミアム</span></button>
     <button data-view="tracks">🎵 <span data-i18n="nav_tracks">楽曲・音声を登録</span></button>
@@ -467,6 +508,45 @@
         <div id="discRecoList"><span class="muted" data-i18n="need_login">ログインが必要です</span></div>
       </div>
     </div>
+
+    <!-- CHATS (conversation list) -->
+    <div id="view-chats" class="hidden">
+      <div class="card">
+        <h2 data-i18n="chat_title">チャット</h2>
+        <p class="muted" data-i18n="chat_sub">友達同士（相互フォロー）のチャットは無料です。</p>
+        <div id="chatList"></div>
+      </div>
+      <div class="card" id="chatFriendsCard">
+        <h3 data-i18n="chat_friends">友達</h3>
+        <div id="chatFriends"></div>
+      </div>
+    </div>
+
+    <!-- CHAT (one conversation, LINE-style) -->
+    <div id="view-chat" class="hidden">
+      <div class="card chat-card">
+        <div class="chat-top">
+          <button class="ghost" id="chatBackBtn">← <span data-i18n="chat_back">会話一覧へ戻る</span></button>
+          <div id="chatPartnerHead" style="min-width:0"></div>
+          <div class="spacer"></div>
+          <div class="chat-theme">
+            <span class="muted" data-i18n="chat_theme">背景</span>
+            <button type="button" data-ctheme="blue" data-i18n="chat_theme_blue">青</button>
+            <button type="button" data-ctheme="pink" data-i18n="chat_theme_pink">ピンク</button>
+          </div>
+        </div>
+        <div class="chat-wrap theme-blue" id="chatWrap">
+          <div class="chat-msgs" id="chatMsgs"></div>
+          <div class="emoji-panel hidden" data-emoji-panel="chatBody"></div>
+          <div class="chat-input">
+            <button type="button" class="btn sub" data-emoji-btn="chatBody">😊 <span data-i18n="emoji_btn">絵文字</span></button>
+            <textarea id="chatBody" rows="1" maxlength="2000" data-i18n-ph="chat_ph" placeholder="メッセージを入力"></textarea>
+            <button class="btn" id="chatSendBtn" data-i18n="chat_send">送信</button>
+          </div>
+          <div class="err" id="chatErr"></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <aside class="side">
@@ -624,7 +704,7 @@
 'use strict';
 /* ------------------------------- i18n ---------------------------------- */
 const I18N = {
-  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_videos:'動画', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+  ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_videos:'動画', nav_plaza:'ビジネス広場', nav_plans:'プレミアム', nav_chat:'チャット',
     add_video:'動画を追加', video_too_big:'動画は50MBまでです', video_type:'対応形式は mp4 / webm / mov です',
     video_images_excl:'動画と画像は同時に付けられません', share:'シェア', share_title:'投稿をシェア',
     copy_link:'リンクをコピー', copied:'コピーしました', no_videos:'動画の投稿はまだありません',
@@ -658,6 +738,13 @@ const I18N = {
     emoji_btn:'絵文字', emoji_recent:'よく使う', emoji_faces:'顔・感情', emoji_hearts:'ハート・記号',
     emoji_animals:'動物・自然', emoji_food:'食べ物', emoji_activity:'活動・スポーツ',
     emoji_travel:'旅行・場所', emoji_objects:'物・仕事', emoji_flags:'旗・その他',
+    chat_title:'チャット', chat_sub:'友達同士（相互フォロー）のチャットは無料です。',
+    chat_friends:'友達', chat_no_convs:'まだ会話がありません。友達との会話を始めましょう。',
+    chat_no_friends:'まだ友達（相互フォロー）がいません。お互いにフォローすると、チャットや通話が使えます。',
+    chat_ph:'メッセージを入力', chat_send:'送信', chat_read:'既読', chat_back:'会話一覧へ戻る',
+    chat_theme:'背景', chat_theme_blue:'青', chat_theme_pink:'ピンク',
+    chat_friends_only:'チャットは友達同士（相互フォロー）で使えます', chat_start:'チャット',
+    chat_unread:'未読', chat_today:'今日', chat_yesterday:'昨日',
     add_poll:'投票を追加', add_option:'選択肢を追加', poll_option_ph:'選択肢',
     schedule_label:'予約投稿（任意）', scheduled:'予約中', votes_unit:'票',
     img_too_big:'画像は1枚5MBまでです', img_type:'対応形式は jpeg / png / gif / webp です',
@@ -694,7 +781,7 @@ const I18N = {
     need_login:'ログインが必要です', no_posts:'投稿がありません', no_warnings:'お知らせはありません',
     official:'公式', posts_unit:'件の投稿', edit_profile:'プロフィールを編集', bio_ph:'自己紹介',
     to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
-  en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_videos:'Videos', nav_plaza:'Business Plaza', nav_plans:'Premium',
+  en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_videos:'Videos', nav_plaza:'Business Plaza', nav_plans:'Premium', nav_chat:'Chat',
     add_video:'Add video', video_too_big:'Video must be at most 50MB', video_type:'Supported formats: mp4 / webm / mov',
     video_images_excl:'A video and images cannot be attached together', share:'Share', share_title:'Share this post',
     copy_link:'Copy link', copied:'Copied', no_videos:'No video posts yet',
@@ -728,6 +815,13 @@ const I18N = {
     emoji_btn:'Emoji', emoji_recent:'Recent', emoji_faces:'Faces & feelings', emoji_hearts:'Hearts & symbols',
     emoji_animals:'Animals & nature', emoji_food:'Food', emoji_activity:'Activities & sports',
     emoji_travel:'Travel & places', emoji_objects:'Objects & work', emoji_flags:'Flags & more',
+    chat_title:'Chat', chat_sub:'Chat between friends (mutual follows) is free.',
+    chat_friends:'Friends', chat_no_convs:'No conversations yet. Start one with a friend.',
+    chat_no_friends:'No friends (mutual follows) yet. When you follow each other, chat and calls unlock.',
+    chat_ph:'Type a message', chat_send:'Send', chat_read:'Read', chat_back:'Back to conversations',
+    chat_theme:'Background', chat_theme_blue:'Blue', chat_theme_pink:'Pink',
+    chat_friends_only:'Chat is for friends (mutual follows) only', chat_start:'Chat',
+    chat_unread:'unread', chat_today:'Today', chat_yesterday:'Yesterday',
     add_poll:'Add a poll', add_option:'Add an option', poll_option_ph:'Option',
     schedule_label:'Schedule this post (optional)', scheduled:'Scheduled', votes_unit:'votes',
     img_too_big:'Each image must be at most 5MB', img_type:'Supported formats: jpeg / png / gif / webp',
@@ -834,8 +928,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 'en-US', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
 
 /* ------------------------------- views --------------------------------- */
+let currentView = 'home';
 function show(view) {
-  ['home','free','special','videos','profile','post','plaza','plans','tracks','warnings','connections','discover'].forEach(v => {
+  currentView = view;
+  ['home','free','special','videos','profile','post','plaza','plans','tracks','warnings','connections','discover','chats','chat'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('#drawerNav button[data-view]').forEach(b => {
@@ -852,6 +948,8 @@ function show(view) {
   if (view === 'warnings') loadWarnings();
   if (view === 'connections') loadConnections();
   if (view === 'discover') loadDiscRecommended();
+  if (view === 'chats') loadChats();
+  if (view === 'chat' && chatPartner) loadChatHistory(chatPartner.id);
 }
 document.querySelectorAll('#drawerNav button[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 document.getElementById('myWarningsLink').addEventListener('click', (e) => { e.preventDefault(); if (!me) return openAuth('login'); show('warnings'); });
@@ -877,6 +975,10 @@ document.getElementById('followersBtn').addEventListener('click', () => {
   openConnections(me.id, 'followers', me.display_name);
 });
 document.getElementById('searchBtn').addEventListener('click', () => show('discover'));
+document.getElementById('chatBtn').addEventListener('click', () => {
+  if (!me) return openAuth('login');
+  show('chats');
+});
 document.getElementById('drawerProfileBtn').addEventListener('click', () => {
   if (!me) return openAuth('login');
   openProfile(me.username);
@@ -892,6 +994,7 @@ document.getElementById('drawerLogout').addEventListener('click', async () => {
   token = ''; me = null;
   localStorage.removeItem('loop_token'); localStorage.removeItem('loop_user');
   disconnectWs();
+  chatPartner = null; chatMessages = []; updateChatBadges(0);
   renderAuth(); show('home');
 });
 function renderHeader() {
@@ -1417,6 +1520,7 @@ function userCardHtml(u) {
     <div class="row" style="margin-top:.35rem">
       <span class="muted">${u.follower_count ?? 0} ${t('followers')}</span>
       <div class="spacer"></div>
+      ${canCall && u.is_friend ? `<button class="btn sub" data-chat="${u.id}">✉️ ${t('chat_start')}</button>` : ''}
       ${canCall ? (u.is_friend
         ? `<button class="btn sub" data-call="${u.id}" ${onlineSet.has(u.id) ? '' : 'disabled'}>📞 ${t('call')}</button>`
         : `<button class="btn sub" data-call-locked="${u.id}" title="${t('call_friends_only')}">📞 ${t('call')}</button>`) : ''}
@@ -1434,6 +1538,9 @@ function bindUserCards(container) {
       btn.textContent = r.following ? t('following') : t('follow');
       btn.classList.toggle('sub', r.following);
     } catch (e) { alert(e.message); }
+  }));
+  container.querySelectorAll('[data-chat]').forEach(btn => btn.addEventListener('click', () => {
+    openChat(Number(btn.dataset.chat));
   }));
   container.querySelectorAll('[data-call]').forEach(btn => btn.addEventListener('click', () => {
     const card = btn.closest('[data-uid]');
@@ -1575,7 +1682,8 @@ async function openProfile(username) {
       : me ? `<div class="row">
           <button class="btn ${user.is_following ? 'sub' : ''}" id="followBtn">${user.is_following ? t('following') : t('follow')}</button>
           ${user.is_friend
-            ? `<button class="btn sub" id="callBtn" ${onlineSet.has(user.id) ? '' : 'disabled'}>📞 ${t('call')}</button>
+            ? `<button class="btn sub" id="chatOpenBtn">✉️ ${t('chat_start')}</button>
+               <button class="btn sub" id="callBtn" ${onlineSet.has(user.id) ? '' : 'disabled'}>📞 ${t('call')}</button>
                ${onlineSet.has(user.id) ? '' : `<span class="muted">${t('offline')}</span>`}`
             : `<button class="btn sub" id="callBtn" data-locked="1" title="${t('call_friends_only')}">📞 ${t('call')}</button>
                <span class="muted">${t('call_friends_only')}</span>`}
@@ -1595,6 +1703,8 @@ async function openProfile(username) {
       if (cb.dataset.locked) { alert(t('call_friends_only')); return; }
       startCall(user.id, user.display_name);
     });
+    const chb = document.getElementById('chatOpenBtn');
+    if (chb) chb.addEventListener('click', () => openChat(user.id));
     const eb = document.getElementById('editProfileBtn');
     let epSet = null;
     if (eb) eb.addEventListener('click', () => {
@@ -1788,7 +1898,7 @@ document.getElementById('authSubmit').addEventListener('click', async () => {
 function renderAuth() {
   renderHeader();
   renderDrawerUser();
-  if (me) { connectWs(); loadRecommended(); }
+  if (me) { connectWs(); loadRecommended(); refreshChatBadges(); }
 }
 
 /* -------------------------------- report -------------------------------- */
@@ -2192,6 +2302,8 @@ function refreshCallButtons() {
 }
 
 async function handleSignal(msg) {
+  if (msg.type === 'chat') { onChatSignal(msg); return; }
+  if (msg.type === 'chat-read') { onChatReadSignal(msg); return; }
   if (msg.type === 'presence') {
     onlineSet = new Set(msg.online || []);
     refreshCallButtons();
@@ -2350,6 +2462,260 @@ document.getElementById('callDecline').addEventListener('click', () => {
   resetCallState();
 });
 
+/* ------------------------------ direct chat ----------------------------- */
+/* LINE-style 1-to-1 chat between friends (mutual follows), free of
+   charge. History and sending go through the REST API; new messages
+   arrive live over the same WebSocket as call signaling ({type:'chat'}),
+   with a slow polling fallback when the socket is down. The
+   conversation background theme (blue like LINE, or pink) is a
+   per-device choice kept in localStorage. */
+let chatPartner = null;      // partner user object of the open conversation
+let chatMessages = [];       // messages of the open conversation
+let chatLastDay = '';        // day key of the last rendered message
+
+function chatTheme() {
+  try { return localStorage.getItem('loop_chat_theme') === 'pink' ? 'pink' : 'blue'; }
+  catch (e) { return 'blue'; }
+}
+function applyChatTheme() {
+  const th = chatTheme();
+  const wrap = document.getElementById('chatWrap');
+  if (wrap) {
+    wrap.classList.toggle('theme-pink', th === 'pink');
+    wrap.classList.toggle('theme-blue', th === 'blue');
+  }
+  document.querySelectorAll('[data-ctheme]').forEach(b =>
+    b.classList.toggle('active', b.dataset.ctheme === th));
+}
+document.querySelectorAll('[data-ctheme]').forEach(b => b.addEventListener('click', () => {
+  try { localStorage.setItem('loop_chat_theme', b.dataset.ctheme); } catch (e) { /* ignore */ }
+  applyChatTheme();
+}));
+applyChatTheme();
+
+function updateChatBadges(n) {
+  const v = Number(n) || 0;
+  ['chatBadge', 'drawerChatBadge'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = v > 99 ? '99+' : String(v);
+    el.classList.toggle('hidden', v <= 0);
+  });
+}
+async function refreshChatBadges() {
+  if (!me) { updateChatBadges(0); return; }
+  try {
+    const data = await api('GET', '/api/chats');
+    updateChatBadges(data.total_unread);
+    if (currentView === 'chats') renderChatList(data);
+  } catch (e) { /* badges are best-effort */ }
+}
+
+function chatTimeLabel(iso) {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString(lang === 'ja' ? 'ja-JP' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+  return fmtTime(iso);
+}
+function chatDayKey(iso) { return new Date(iso).toDateString(); }
+function chatDayLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date(); const yday = new Date(Date.now() - 86400000);
+  if (d.toDateString() === today.toDateString()) return t('chat_today');
+  if (d.toDateString() === yday.toDateString()) return t('chat_yesterday');
+  return d.toLocaleDateString(lang === 'ja' ? 'ja-JP' : 'en-US', { month: 'numeric', day: 'numeric', weekday: 'short' });
+}
+
+function convRowHtml(c) {
+  return `<div class="chat-item" data-chat-open="${c.id}">
+    ${avatarHtml(c)}
+    <div class="cinfo">
+      <div class="phead"><span class="pname">${esc(c.display_name)}</span>
+      ${c.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(c)}
+      <span class="phandle">@${esc(c.username)}</span></div>
+      <div class="cprev">${esc(c.last_body || '')}</div>
+    </div>
+    <div>
+      <div class="ctime">${c.last_at ? chatTimeLabel(c.last_at) : ''}</div>
+      ${c.unread ? `<div style="text-align:right;margin-top:.25rem"><span class="chat-unread">${c.unread > 99 ? '99+' : c.unread}</span></div>` : ''}
+    </div>
+  </div>`;
+}
+function friendRowHtml(u) {
+  return `<div class="friend-item">
+    ${avatarHtml(u, 'av-sm')}
+    <div style="flex:1;min-width:0">
+      <div class="phead"><span class="pname" data-user="${esc(u.username)}" style="cursor:pointer">${esc(u.display_name)}</span>
+      ${u.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(u)}
+      <span class="phandle">@${esc(u.username)}</span></div>
+    </div>
+    <button class="btn sub" data-chat-open="${u.id}">✉️ ${t('chat_start')}</button>
+  </div>`;
+}
+function renderChatList(data) {
+  const box = document.getElementById('chatList');
+  box.innerHTML = data.conversations.length
+    ? data.conversations.map(convRowHtml).join('')
+    : `<p class="muted">${t('chat_no_convs')}</p>`;
+  const haveConv = new Set(data.conversations.map(c => c.id));
+  const startable = (data.friends || []).filter(f => !haveConv.has(f.id));
+  const fbox = document.getElementById('chatFriends');
+  const fcard = document.getElementById('chatFriendsCard');
+  if (!data.friends || !data.friends.length) {
+    fcard.classList.remove('hidden');
+    fbox.innerHTML = `<p class="muted">${t('chat_no_friends')}</p>`;
+  } else if (!startable.length) {
+    fcard.classList.add('hidden');
+  } else {
+    fcard.classList.remove('hidden');
+    fbox.innerHTML = startable.map(friendRowHtml).join('');
+  }
+  document.querySelectorAll('#view-chats [data-chat-open]').forEach(el =>
+    el.addEventListener('click', () => openChat(Number(el.dataset.chatOpen))));
+  document.querySelectorAll('#view-chats [data-user]').forEach(n =>
+    n.addEventListener('click', (ev) => { ev.stopPropagation(); openProfile(n.dataset.user); }));
+}
+async function loadChats() {
+  const box = document.getElementById('chatList');
+  if (!me) { box.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  try { renderChatList(await api('GET', '/api/chats')); }
+  catch (e) { box.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+async function openChat(userId) {
+  if (!me) return openAuth('login');
+  chatPartner = { id: userId };
+  chatMessages = [];
+  show('chat'); // show() loads the history for chatPartner
+}
+function renderChatHead() {
+  const head = document.getElementById('chatPartnerHead');
+  if (!chatPartner || !chatPartner.username) { head.innerHTML = ''; return; }
+  head.innerHTML = `<div class="phead">${avatarHtml(chatPartner, 'av-sm')}
+    <span class="pname" data-user="${esc(chatPartner.username)}" style="cursor:pointer">${esc(chatPartner.display_name)}</span>
+    ${chatPartner.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(chatPartner)}
+    <span class="phandle">@${esc(chatPartner.username)}</span></div>
+    ${chatPartner.is_friend ? '' : `<div class="muted">${t('chat_friends_only')}</div>`}`;
+  const n = head.querySelector('[data-user]');
+  if (n) n.addEventListener('click', () => openProfile(n.dataset.user));
+}
+function chatMsgHtml(m) {
+  const time = new Date(m.created_at).toLocaleTimeString(lang === 'ja' ? 'ja-JP' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+  if (me && m.sender_id === me.id) {
+    return `<div class="cmsg me" data-mid="${m.id}">
+      <div class="cmeta"><span class="cread">${m.read_at ? t('chat_read') : ''}</span><span>${time}</span></div>
+      <div class="bubble mine">${esc(m.body)}</div>
+    </div>`;
+  }
+  return `<div class="cmsg them" data-mid="${m.id}">
+    ${avatarHtml(chatPartner, 'av-sm')}
+    <div class="ccol">
+      <div class="cname">${esc(chatPartner ? chatPartner.display_name : '')}</div>
+      <div class="crow"><div class="bubble theirs">${esc(m.body)}</div><div class="cmeta"><span>${time}</span></div></div>
+    </div>
+  </div>`;
+}
+function chatDayDividerHtml(m) {
+  return `<div class="cday"><span>${esc(chatDayLabel(m.created_at))}</span></div>`;
+}
+function renderChatMessages(keepScroll) {
+  const box = document.getElementById('chatMsgs');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  let html = '';
+  let lastDay = '';
+  for (const m of chatMessages) {
+    const k = chatDayKey(m.created_at);
+    if (k !== lastDay) { html += chatDayDividerHtml(m); lastDay = k; }
+    html += chatMsgHtml(m);
+  }
+  chatLastDay = lastDay;
+  box.innerHTML = html;
+  if (!keepScroll || nearBottom) scrollChatBottom();
+  else box.scrollTop = Math.min(box.scrollTop, box.scrollHeight);
+}
+function appendChatMessage(m) {
+  if (chatMessages.some(x => x.id === m.id)) return;
+  chatMessages.push(m);
+  const box = document.getElementById('chatMsgs');
+  let html = '';
+  const k = chatDayKey(m.created_at);
+  if (k !== chatLastDay) { html += chatDayDividerHtml(m); chatLastDay = k; }
+  html += chatMsgHtml(m);
+  box.insertAdjacentHTML('beforeend', html);
+  scrollChatBottom();
+}
+function scrollChatBottom() {
+  const box = document.getElementById('chatMsgs');
+  box.scrollTop = box.scrollHeight;
+}
+async function loadChatHistory(userId, quiet) {
+  try {
+    const r = await api('GET', '/api/chats/' + userId);
+    chatPartner = r.partner;
+    renderChatHead();
+    const changed = r.messages.length !== chatMessages.length
+      || (r.messages.length && chatMessages.length
+        && r.messages[r.messages.length - 1].id !== chatMessages[chatMessages.length - 1].id)
+      || r.messages.some((m, i) => chatMessages[i] && !!m.read_at !== !!chatMessages[i].read_at);
+    chatMessages = r.messages;
+    if (!quiet || changed) renderChatMessages(quiet);
+    refreshChatBadges();
+  } catch (e) {
+    document.getElementById('chatErr').textContent = e.message;
+  }
+}
+async function sendChat() {
+  const ta = document.getElementById('chatBody');
+  const err = document.getElementById('chatErr');
+  const body = ta.value.trim();
+  if (!body || !chatPartner) return;
+  err.textContent = '';
+  try {
+    const r = await api('POST', '/api/chats/' + chatPartner.id, { body });
+    ta.value = '';
+    appendChatMessage(r.message);
+    ta.focus();
+  } catch (e) {
+    err.textContent = e.message === 'chat_friends_only' ? t('chat_friends_only') : e.message;
+  }
+}
+document.getElementById('chatSendBtn').addEventListener('click', sendChat);
+document.getElementById('chatBackBtn').addEventListener('click', () => show('chats'));
+document.getElementById('chatBody').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendChat(); }
+});
+/* Live delivery over the call-signaling WebSocket (handled in
+   handleSignal): a message for the open conversation is appended and
+   marked read at once; anything else just refreshes the unread badges. */
+function onChatSignal(msg) {
+  const m = msg.message;
+  if (!m) { refreshChatBadges(); return; }
+  if (currentView === 'chat' && chatPartner && m.sender_id === chatPartner.id) {
+    appendChatMessage(m);
+    api('POST', '/api/chats/' + m.sender_id + '/read').catch(() => {});
+  }
+  refreshChatBadges();
+}
+function onChatReadSignal(msg) {
+  if (currentView !== 'chat' || !chatPartner || msg.by !== chatPartner.id) return;
+  let touched = false;
+  for (const m of chatMessages) {
+    if (me && m.sender_id === me.id && !m.read_at) { m.read_at = new Date().toISOString(); touched = true; }
+  }
+  if (touched) {
+    document.querySelectorAll('#chatMsgs .cmsg.me .cread').forEach(el => { el.textContent = t('chat_read'); });
+  }
+}
+/* Fallback while the WebSocket is down: poll quietly. */
+setInterval(() => {
+  if (!me) return;
+  if (ws && ws.readyState === 1) return;
+  refreshChatBadges();
+  if (currentView === 'chat' && chatPartner) loadChatHistory(chatPartner.id, true);
+  else if (currentView === 'chats') loadChats();
+}, 20000);
+
 /* ------------------------------ emoji picker ---------------------------- */
 /* Unicode emoji as plain text data only — no external libraries or images. */
 const EMOJI_CATS = [
@@ -2427,7 +2793,7 @@ function buildEmojiPanel(taId) {
   ui.render();
   EMOJI_UI[taId] = ui;
 }
-['composeBody', 'boothBody', 'spBody', 'replyBody'].forEach(buildEmojiPanel);
+['composeBody', 'boothBody', 'spBody', 'replyBody', 'chatBody'].forEach(buildEmojiPanel);
 function closeEmojiPanels(except) {
   document.querySelectorAll('[data-emoji-panel]').forEach(p => { if (p !== except) p.classList.add('hidden'); });
 }
