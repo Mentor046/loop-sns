@@ -779,6 +779,8 @@ app.get('/api/users/recommended', authRequired, async (req, res) => {
     `SELECT u.id, u.username, u.display_name, u.bio, u.is_official, u.is_celebrity, u.interests,
             (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
             EXISTS(SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = u.id)::bool AS is_following,
+            (EXISTS(SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = u.id)
+             AND EXISTS(SELECT 1 FROM follows WHERE follower_id = u.id AND followee_id = $1))::bool AS is_friend,
             (SELECT COUNT(*) FROM jsonb_array_elements_text(u.interests) AS x(v)
               WHERE x.v = ANY($2::text[]))::int AS match_count,
             ARRAY(SELECT x.v FROM jsonb_array_elements_text(u.interests) AS x(v)
@@ -799,6 +801,8 @@ app.get('/api/users/:username', authOptional, async (req, res) => {
             (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
             (SELECT COUNT(*) FROM follows WHERE follower_id = u.id)::int AS following_count,
             EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following,
+            (EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)
+             AND EXISTS(SELECT 1 FROM follows WHERE follower_id = u.id AND followee_id = $2))::bool AS is_friend,
             b.id AS business_id, b.name AS business_name, b.category AS business_category,
             b.intro AS business_intro, b.shop_url AS business_shop_url
      FROM users u LEFT JOIN businesses b ON b.user_id = u.id
@@ -848,7 +852,9 @@ function connectionsHandler(kind) {
     const { rows } = await pool.query(
       `SELECT u.id, u.username, u.display_name, u.bio, u.is_official, u.is_celebrity, u.interests,
               (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
-              EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following
+              EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following,
+              (EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)
+               AND EXISTS(SELECT 1 FROM follows WHERE follower_id = u.id AND followee_id = $2))::bool AS is_friend
        FROM users u ${join}
        ORDER BY f.created_at DESC, u.id DESC LIMIT 100`,
       [target, meId]
@@ -873,7 +879,9 @@ app.get('/api/search', authOptional, async (req, res) => {
   const { rows: users } = await pool.query(
     `SELECT u.id, u.username, u.display_name, u.bio, u.is_official, u.is_celebrity, u.interests,
             (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
-            EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following,
+            (EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)
+             AND EXISTS(SELECT 1 FROM follows WHERE follower_id = u.id AND followee_id = $2))::bool AS is_friend
      FROM users u
      WHERE u.username ILIKE $1 OR u.display_name ILIKE $1 LIMIT 20`,
     [like, meId]
@@ -984,17 +992,19 @@ app.post('/api/plans/:id/subscribe', authRequired, (_req, res) => {
    and every user can then attach a listed track to a post in full.
    A track is attachable only while status = 'active'.
 
-   LISTING FEE (proposed price — change it here, this is the single
-   place): ¥980 per track per month.
+   LISTING FEE (user decision — change it here, this is the single
+   place): a flat ¥980 per artist per month, for an unlimited number
+   of tracks (NOT per track).
    STRIPE INTEGRATION POINT: billing is stubbed while the Stripe account
    is under review, exactly like the subscriptions above. When Stripe is
-   connected, charge TRACK_LISTING.feeMonthlyJpy in
-   POST /api/tracks/:id/pay (currently a 503) and flip the track to
-   'active' from the payment webhook; until then tracks wait in
-   'pending_payment' and an admin can activate them manually after
-   checking (see the /api/admin/tracks endpoints). No charge is made
-   and no card is collected anywhere yet. */
-const TRACK_LISTING = { feeMonthlyJpy: 980, currency: 'JPY', billing: 'coming_soon' };
+   connected, charge TRACK_LISTING.feeMonthlyJpy once per artist (the
+   POST /api/tracks/:id/pay stub below is the current connection point)
+   and flip the artist's tracks to 'active' from the payment webhook;
+   until then tracks wait in 'pending_payment' and an admin can
+   activate them manually after checking (see the /api/admin/tracks
+   endpoints). No charge is made and no card is collected anywhere
+   yet. */
+const TRACK_LISTING = { feeMonthlyJpy: 980, currency: 'JPY', billing: 'coming_soon', per: 'artist', tracks: 'unlimited' };
 const TRACK_AUDIO_MAX_BYTES = 20 * 1024 * 1024;
 const TRACK_CATEGORIES = ['music', 'voice', 'other'];
 
@@ -1101,9 +1111,11 @@ app.delete('/api/tracks/:id', authRequired, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* Payment for one track's listing. STUB (see the section comment above):
-   returns 503 until Stripe is connected; the track stays in
-   'pending_payment' and nothing is charged. */
+/* Payment of the artist's flat listing fee (¥980/month per artist,
+   unlimited tracks). STUB (see the section comment above): returns 503
+   until Stripe is connected and nothing is charged. While billing is
+   stubbed, the per-track status flow is unchanged — tracks stay in
+   'pending_payment' until an admin activates them. */
 app.post('/api/tracks/:id/pay', authRequired, async (req, res) => {
   const { rows } = await pool.query(
     'SELECT id FROM tracks WHERE id = $1 AND owner_id = $2',
@@ -1275,16 +1287,29 @@ app.post('/api/admin/dismiss-report', authRequired, adminRequired, async (req, r
 });
 
 /* --------------------- voice calls (WebRTC signaling) -------------------- */
-/* Free 1-to-1 voice calls between users. This server only relays the
-   WebRTC signaling messages (offer / answer / ICE) over WebSocket;
-   the audio itself flows peer-to-peer. A public STUN server is used
-   and there is deliberately no TURN server, so calls may not connect
-   behind strict NATs (the UI states this). Calls work regardless of
-   follow relationships; the callee can always decline. */
+/* Free 1-to-1 voice calls between friends. "Friends" means a mutual
+   follow: each user follows the other. The server enforces this at
+   signaling time — a call offer between non-friends is refused before
+   it reaches the other side, and ICE is only relayed inside a call
+   session this server has accepted. Calls are capped at 10 minutes:
+   once the answer is relayed, a server-side timer sends a time-limit
+   call-end to both sides (clients also run their own timers).
+   This server only relays the signaling messages (offer / answer /
+   ICE) over WebSocket; the audio itself flows peer-to-peer. A public
+   STUN server is used and there is deliberately no TURN server, so
+   calls may not connect behind strict NATs (the UI states this). */
+
+// Per-call time limit: 10 minutes. CALL_MAX_MS overrides it (used by
+// local tests so the limit can be exercised in seconds).
+const CALL_MAX_MS = Number(process.env.CALL_MAX_MS) > 0
+  ? Number(process.env.CALL_MAX_MS)
+  : 10 * 60 * 1000;
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 const onlineUsers = new Map(); // userId -> Set<ws>
+// pairKey -> { caller, callee, state: 'ringing' | 'connected', timer }
+const callSessions = new Map();
 
 function wsSend(ws, obj) {
   if (ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -1300,6 +1325,34 @@ function broadcastPresence() {
   for (const set of onlineUsers.values()) {
     for (const ws of set) wsSend(ws, { type: 'presence', online: list });
   }
+}
+
+/* Friends = mutual follows (each follows the other). */
+async function areFriends(a, b) {
+  const { rows } = await pool.query(
+    `SELECT EXISTS(SELECT 1 FROM follows WHERE follower_id = $1 AND followee_id = $2) AS ab,
+            EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = $1) AS ba`,
+    [a, b]
+  );
+  return !!(rows[0] && rows[0].ab && rows[0].ba);
+}
+
+function callPairKey(a, b) { return a < b ? a + ':' + b : b + ':' + a; }
+
+function clearCallSession(a, b) {
+  const key = callPairKey(a, b);
+  const s = callSessions.get(key);
+  if (s && s.timer) clearTimeout(s.timer);
+  callSessions.delete(key);
+}
+
+function startCallLimitTimer(session) {
+  session.timer = setTimeout(() => {
+    callSessions.delete(callPairKey(session.caller, session.callee));
+    sendToUser(session.caller, { type: 'call-end', reason: 'time-limit', from: session.callee });
+    sendToUser(session.callee, { type: 'call-end', reason: 'time-limit', from: session.caller });
+  }, CALL_MAX_MS);
+  if (session.timer.unref) session.timer.unref();
 }
 
 const CALL_RELAY_TYPES = ['call-offer', 'call-answer', 'ice', 'call-reject', 'call-end', 'call-cancel'];
@@ -1321,27 +1374,89 @@ wss.on('connection', async (ws, req) => {
   wsSend(ws, { type: 'presence', online: [...onlineUsers.keys()] });
   broadcastPresence();
 
-  ws.on('message', (data) => {
+  const relay = (to, msg) => sendToUser(to, {
+    ...msg,
+    from: user.id,
+    fromName: user.display_name,
+    fromUsername: user.username,
+  });
+
+  ws.on('message', async (data) => {
     let msg;
     try { msg = JSON.parse(data.toString()); } catch (_e) { return; }
     if (!msg || !CALL_RELAY_TYPES.includes(msg.type)) return;
     const to = Number(msg.to);
     if (!to || to === user.id) return;
-    const delivered = sendToUser(to, {
-      ...msg,
-      from: user.id,
-      fromName: user.display_name,
-      fromUsername: user.username,
-    });
-    if (!delivered && msg.type === 'call-offer') {
-      wsSend(ws, { type: 'call-unavailable', to });
+
+    if (msg.type === 'call-offer') {
+      // A call can only start between friends (mutual follows). The
+      // offer is refused here and never reaches the other side.
+      let friends = false;
+      try { friends = await areFriends(user.id, to); } catch (_e) { friends = false; }
+      if (!friends) {
+        wsSend(ws, { type: 'call-not-friends', to });
+        return;
+      }
+      clearCallSession(user.id, to);
+      callSessions.set(callPairKey(user.id, to), {
+        caller: user.id, callee: to, state: 'ringing', timer: null,
+      });
+      const delivered = sendToUser(to, {
+        ...msg,
+        from: user.id,
+        fromName: user.display_name,
+        fromUsername: user.username,
+        callLimitSec: Math.floor(CALL_MAX_MS / 1000),
+      });
+      if (!delivered) {
+        clearCallSession(user.id, to);
+        wsSend(ws, { type: 'call-unavailable', to });
+      }
+      return;
     }
+
+    if (msg.type === 'call-answer') {
+      const s = callSessions.get(callPairKey(user.id, to));
+      if (!s || s.state !== 'ringing' || s.caller !== to || s.callee !== user.id) return;
+      s.state = 'connected';
+      startCallLimitTimer(s);
+      sendToUser(to, {
+        ...msg,
+        from: user.id,
+        fromName: user.display_name,
+        fromUsername: user.username,
+        callLimitSec: Math.floor(CALL_MAX_MS / 1000),
+      });
+      return;
+    }
+
+    if (msg.type === 'ice') {
+      // ICE is only relayed inside a call session accepted above, so
+      // non-friends cannot exchange media-path messages either.
+      if (!callSessions.has(callPairKey(user.id, to))) return;
+      relay(to, msg);
+      return;
+    }
+
+    // call-reject / call-end / call-cancel: tear the session down, then relay.
+    clearCallSession(user.id, to);
+    relay(to, msg);
   });
   ws.on('close', () => {
     const set = onlineUsers.get(user.id);
     if (set) {
       set.delete(ws);
       if (!set.size) onlineUsers.delete(user.id);
+    }
+    // If that was the user's last connection, end any call they are in.
+    if (!onlineUsers.has(user.id)) {
+      for (const s of [...callSessions.values()]) {
+        if (s.caller === user.id || s.callee === user.id) {
+          const peer = s.caller === user.id ? s.callee : s.caller;
+          clearCallSession(s.caller, s.callee);
+          sendToUser(peer, { type: 'call-end', reason: 'peer-offline', from: user.id });
+        }
+      }
     }
     broadcastPresence();
   });
