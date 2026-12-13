@@ -23,6 +23,11 @@ const POST_LIMIT = 500;        // characters for free accounts
 const POST_LIMIT_PAID = 2000;  // long-post allowance shown on the plans page (stub)
 
 app.disable('x-powered-by');
+// The special-booth composer uploads images as base64 JSON, so creating a
+// post needs a much larger body limit than the rest of the API. This parser
+// runs first for POST /api/posts only; body-parser marks the request as
+// parsed, so the small global parser below then skips those requests.
+app.post('/api/posts', express.json({ limit: '32mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -217,7 +222,7 @@ app.patch('/api/me', authRequired, async (req, res) => {
 
 const POST_SELECT = `
   SELECT p.id, p.body, p.link_url, p.price_text, p.is_pr, p.parent_id,
-         p.board, p.hidden, p.created_at,
+         p.board, p.hidden, p.created_at, p.publish_at,
          u.id AS author_id, u.username, u.display_name, u.is_official, u.is_celebrity,
          (SELECT COUNT(*) FROM likes   WHERE post_id = p.id)::int AS like_count,
          (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)::int AS repost_count,
@@ -226,6 +231,21 @@ const POST_SELECT = `
          EXISTS(SELECT 1 FROM likes   WHERE post_id = p.id AND user_id = $ME)::bool AS liked,
          EXISTS(SELECT 1 FROM reposts WHERE post_id = p.id AND user_id = $ME)::bool AS reposted,
          EXISTS(SELECT 1 FROM saves   WHERE post_id = p.id AND user_id = $ME)::bool AS saved,
+         (SELECT COALESCE(json_agg(json_build_object('id', m.id, 'mime', m.mime) ORDER BY m.id), '[]'::json)
+            FROM media m WHERE m.post_id = p.id) AS media,
+         (SELECT json_build_object(
+            'id', pl.id,
+            'options', pl.options,
+            'counts', COALESCE((SELECT json_agg(s.cnt ORDER BY s.idx) FROM (
+                SELECT (t.ord - 1) AS idx,
+                       (SELECT COUNT(*)::int FROM poll_votes v
+                         WHERE v.poll_id = pl.id AND v.option_index = (t.ord - 1)) AS cnt
+                FROM jsonb_array_elements_text(pl.options) WITH ORDINALITY AS t(val, ord)
+              ) s), '[]'::json),
+            'total', (SELECT COUNT(*)::int FROM poll_votes v WHERE v.poll_id = pl.id),
+            'my_vote', (SELECT v.option_index FROM poll_votes v
+                         WHERE v.poll_id = pl.id AND v.user_id = $ME)
+          ) FROM polls pl WHERE pl.post_id = p.id) AS poll,
          b.id AS business_id, b.name AS business_name, b.category AS business_category
   FROM posts p
   JOIN users u ON u.id = p.user_id
@@ -236,19 +256,82 @@ function postQuery(meId) {
   return POST_SELECT.replaceAll('$ME', String(Number(meId) || 0));
 }
 
+/* Scheduled posts stay invisible to everyone except their author until
+   publish_at is reached. Append this to WHERE clauses over posts (alias p)
+   so listings, search and detail views all share the same rule. */
+function visibleSql(meId) {
+  const me = Number(meId) || 0;
+  return `(p.publish_at IS NULL OR p.publish_at <= now() OR p.user_id = ${me})`;
+}
+
+/* Media attachments (special booth): images only, at most 4 per post and
+   5MB each, sent as base64 inside the JSON body. The declared type is
+   cross-checked against the file's magic bytes. */
+const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const MEDIA_MAX_PER_POST = 4;
+const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
+
+function sniffImageMime(buf) {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length >= 6 && buf.subarray(0, 6).toString('ascii').startsWith('GIF8')) return 'image/gif';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+
+/* Returns { items: [{mime, data(Buffer)}] } or { error } for a media list. */
+function validateMedia(input) {
+  if (input === undefined || input === null) return { items: [] };
+  if (!Array.isArray(input)) return { error: 'media must be an array' };
+  if (input.length > MEDIA_MAX_PER_POST) {
+    return { error: `at most ${MEDIA_MAX_PER_POST} images per post` };
+  }
+  const items = [];
+  for (const m of input) {
+    if (!m || !MEDIA_TYPES.includes(m.mime) || typeof m.data !== 'string') {
+      return { error: 'images must be jpeg, png, gif or webp' };
+    }
+    const buf = Buffer.from(m.data, 'base64');
+    if (!buf.length || buf.length > MEDIA_MAX_BYTES) {
+      return { error: 'each image must be at most 5MB' };
+    }
+    if (sniffImageMime(buf) !== m.mime) {
+      return { error: 'image data does not match its declared type' };
+    }
+    items.push({ mime: m.mime, data: buf });
+  }
+  return { items };
+}
+
+/* Returns { options: [..] } or { error } for a poll definition. */
+function validatePoll(input) {
+  if (input === undefined || input === null) return { options: null };
+  const raw = input && Array.isArray(input.options) ? input.options : null;
+  if (!raw) return { error: 'poll options required' };
+  const options = raw.map((o) => String(o || '').trim().slice(0, 50)).filter(Boolean);
+  if (options.length < 2 || options.length > 4 || options.length !== raw.length) {
+    return { error: 'a poll needs 2 to 4 non-empty options' };
+  }
+  return { options };
+}
+
 app.post('/api/posts', authRequired, async (req, res) => {
-  const { body, linkUrl, priceText, isPr, parentId, board } = req.body || {};
+  const { body, linkUrl, priceText, isPr, parentId, board, media, poll, publishAt } = req.body || {};
   const text = String(body || '').trim();
-  if (!text) return res.status(400).json({ error: 'post body required' });
   if (text.length > POST_LIMIT_PAID) {
     return res.status(400).json({ error: `post is too long (max ${POST_LIMIT_PAID} chars)` });
   }
   let parent = null;
-  let postBoard = board === 'free' ? 'free' : 'home';
+  let postBoard = board === 'free' ? 'free' : board === 'special' ? 'special' : 'home';
   if (parentId) {
-    // Replies inherit the board of the post they answer, so a free-booth
-    // thread stays in the booth and everyone can keep replying there.
-    const { rows } = await pool.query('SELECT id, board FROM posts WHERE id = $1 AND NOT hidden', [parentId]);
+    // Replies inherit the board of the post they answer, so a booth thread
+    // stays in its booth and everyone can keep replying there. A post that
+    // is still scheduled can only be answered by its own author.
+    const { rows } = await pool.query(
+      `SELECT id, board FROM posts WHERE id = $1 AND NOT hidden
+         AND (publish_at IS NULL OR publish_at <= now() OR user_id = $2)`,
+      [parentId, req.user.id]
+    );
     if (!rows[0]) return res.status(404).json({ error: 'parent post not found' });
     parent = rows[0].id;
     postBoard = rows[0].board;
@@ -257,21 +340,118 @@ app.post('/api/posts', authRequired, async (req, res) => {
   if (link && !/^https?:\/\//i.test(link)) {
     return res.status(400).json({ error: 'link must be an http(s) URL' });
   }
+
+  /* Images, polls and scheduling exist only on top-level special-booth
+     posts; everywhere else the fields are ignored. */
+  let mediaItems = [];
+  let pollOptions = null;
+  let publishAtTs = null;
+  if (!parent && postBoard === 'special') {
+    const mv = validateMedia(media);
+    if (mv.error) return res.status(400).json({ error: mv.error });
+    mediaItems = mv.items;
+    const pv = validatePoll(poll);
+    if (pv.error) return res.status(400).json({ error: pv.error });
+    pollOptions = pv.options;
+    if (publishAt) {
+      const when = new Date(publishAt);
+      if (Number.isNaN(when.getTime())) {
+        return res.status(400).json({ error: 'invalid publish time' });
+      }
+      if (when.getTime() > Date.now() + 365 * 24 * 3600 * 1000) {
+        return res.status(400).json({ error: 'publish time is too far in the future' });
+      }
+      // A time in the past simply publishes immediately.
+      if (when.getTime() > Date.now()) publishAtTs = when.toISOString();
+    }
+  }
+  if (!text && !mediaItems.length && !pollOptions) {
+    return res.status(400).json({ error: 'post body required' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id, board, publish_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent, postBoard, publishAtTs]
+    );
+    const postId = rows[0].id;
+    for (const item of mediaItems) {
+      await client.query(
+        'INSERT INTO media (post_id, user_id, mime, data) VALUES ($1, $2, $3, $4)',
+        [postId, req.user.id, item.mime, item.data]
+      );
+    }
+    if (pollOptions) {
+      await client.query(
+        'INSERT INTO polls (post_id, options) VALUES ($1, $2)',
+        [postId, JSON.stringify(pollOptions)]
+      );
+    }
+    await client.query('COMMIT');
+    const { rows: full } = await pool.query(postQuery(req.user.id) + ' WHERE p.id = $1', [postId]);
+    res.status(201).json({ post: full[0] });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+});
+
+/* Serves one attached image. Media of hidden posts is not served, and
+   media of a still-scheduled post is visible only to its author. */
+app.get('/api/media/:id', authOptional, async (req, res) => {
+  const meId = req.user ? req.user.id : 0;
   const { rows } = await pool.query(
-    `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id, board)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent, postBoard]
+    `SELECT m.mime, m.data FROM media m JOIN posts p ON p.id = m.post_id
+     WHERE m.id = $1 AND NOT p.hidden
+       AND (p.publish_at IS NULL OR p.publish_at <= now() OR p.user_id = $2)`,
+    [req.params.id, meId]
   );
-  const { rows: full } = await pool.query(postQuery(req.user.id) + ' WHERE p.id = $1', [rows[0].id]);
-  res.status(201).json({ post: full[0] });
+  if (!rows[0]) return res.status(404).json({ error: 'media not found' });
+  res.setHeader('Content-Type', rows[0].mime);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.send(rows[0].data);
+});
+
+/* One vote per user per poll; a second vote is rejected. */
+app.post('/api/posts/:id/vote', authRequired, async (req, res) => {
+  const postId = Number(req.params.id);
+  const optionIndex = Number((req.body || {}).optionIndex);
+  const { rows } = await pool.query(
+    `SELECT pl.id, pl.options FROM polls pl JOIN posts p ON p.id = pl.post_id
+     WHERE pl.post_id = $1 AND NOT p.hidden
+       AND (p.publish_at IS NULL OR p.publish_at <= now() OR p.user_id = $2)`,
+    [postId, req.user.id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'poll not found' });
+  const poll = rows[0];
+  if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
+    return res.status(400).json({ error: 'invalid option' });
+  }
+  try {
+    await pool.query(
+      'INSERT INTO poll_votes (poll_id, user_id, option_index) VALUES ($1, $2, $3)',
+      [poll.id, req.user.id, optionIndex]
+    );
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'already voted' });
+    throw e;
+  }
+  const { rows: full } = await pool.query(postQuery(req.user.id) + ' WHERE p.id = $1', [postId]);
+  res.json({ post: full[0] });
 });
 
 app.get('/api/posts/:id', authOptional, async (req, res) => {
   const meId = req.user ? req.user.id : 0;
-  const { rows } = await pool.query(postQuery(meId) + ' WHERE p.id = $1 AND NOT p.hidden', [req.params.id]);
+  const { rows } = await pool.query(
+    postQuery(meId) + ` WHERE p.id = $1 AND NOT p.hidden AND ${visibleSql(meId)}`, [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'post not found' });
   const { rows: replies } = await pool.query(
-    postQuery(meId) + ' WHERE p.parent_id = $1 AND NOT p.hidden ORDER BY p.created_at ASC',
+    postQuery(meId) + ` WHERE p.parent_id = $1 AND NOT p.hidden AND ${visibleSql(meId)} ORDER BY p.created_at ASC`,
     [req.params.id]
   );
   res.json({ post: rows[0], replies });
@@ -289,7 +469,11 @@ app.delete('/api/posts/:id', authRequired, async (req, res) => {
 function toggle(table) {
   return async (req, res) => {
     const postId = req.params.id;
-    const { rows } = await pool.query('SELECT id FROM posts WHERE id = $1 AND NOT hidden', [postId]);
+    const { rows } = await pool.query(
+      `SELECT id FROM posts WHERE id = $1 AND NOT hidden
+         AND (publish_at IS NULL OR publish_at <= now() OR user_id = $2)`,
+      [postId, req.user.id]
+    );
     if (!rows[0]) return res.status(404).json({ error: 'post not found' });
     const del = await pool.query(
       `DELETE FROM ${table} WHERE user_id = $1 AND post_id = $2`,
@@ -313,7 +497,7 @@ app.post('/api/posts/:id/save', authRequired, toggle('saves'));
 app.get('/api/saved', authRequired, async (req, res) => {
   const { rows } = await pool.query(
     postQuery(req.user.id) +
-    ' JOIN saves s ON s.post_id = p.id WHERE s.user_id = $1 AND NOT p.hidden ORDER BY s.created_at DESC LIMIT 50',
+    ` JOIN saves s ON s.post_id = p.id WHERE s.user_id = $1 AND NOT p.hidden AND ${visibleSql(req.user.id)} ORDER BY s.created_at DESC LIMIT 50`,
     [req.user.id]
   );
   res.json({ posts: rows });
@@ -327,24 +511,30 @@ app.get('/api/timeline/:kind', authOptional, async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 50, 100);
   let sql, params = [limit];
   const base = postQuery(meId);
+  const vis = `AND ${visibleSql(meId)}`;
   if (kind === 'free') {
     // Free booth: a public board. Every top-level booth post is shown to
     // everyone, regardless of follows, and everyone can reply.
-    sql = base + " WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'free' ORDER BY p.created_at DESC LIMIT $1";
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'free' ${vis} ORDER BY p.created_at DESC LIMIT $1`;
+  } else if (kind === 'special') {
+    // Special booth: the media-centred board (images, polls, scheduled
+    // posts). Same public reach as the free booth; scheduled posts appear
+    // here only for their author until their publish time arrives.
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'special' ${vis} ORDER BY p.created_at DESC LIMIT $1`;
   } else if (kind === 'latest') {
-    sql = base + " WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' ORDER BY p.created_at DESC LIMIT $1";
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' ${vis} ORDER BY p.created_at DESC LIMIT $1`;
   } else if (kind === 'pr') {
-    sql = base + " WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' AND p.is_pr ORDER BY p.created_at DESC LIMIT $1";
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' AND p.is_pr ${vis} ORDER BY p.created_at DESC LIMIT $1`;
   } else if (kind === 'following') {
     if (!req.user) return res.status(401).json({ error: 'login required' });
-    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home'
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' ${vis}
                    AND (p.user_id = $2 OR p.user_id IN
                         (SELECT followee_id FROM follows WHERE follower_id = $2))
                    ORDER BY p.created_at DESC LIMIT $1`;
     params = [limit, req.user.id];
   } else if (kind === 'recommended') {
     // Real engagement counts only: likes + 2*reposts + replies, with recency decay.
-    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home'
+    sql = base + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND p.board = 'home' ${vis}
                    ORDER BY (
                      (SELECT COUNT(*) FROM likes WHERE post_id = p.id)
                      + 2 * (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)
@@ -398,7 +588,7 @@ app.get('/api/users/:username', authOptional, async (req, res) => {
   );
   if (!rows[0]) return res.status(404).json({ error: 'user not found' });
   const { rows: posts } = await pool.query(
-    postQuery(meId) + ' WHERE p.user_id = $1 AND p.parent_id IS NULL AND NOT p.hidden ORDER BY p.created_at DESC LIMIT 50',
+    postQuery(meId) + ` WHERE p.user_id = $1 AND p.parent_id IS NULL AND NOT p.hidden AND ${visibleSql(meId)} ORDER BY p.created_at DESC LIMIT 50`,
     [rows[0].id]
   );
   res.json({ user: rows[0], posts });
@@ -432,7 +622,7 @@ app.get('/api/search', authOptional, async (req, res) => {
   const meId = req.user ? req.user.id : 0;
   const like = '%' + q.replace(/[%_]/g, '') + '%';
   const { rows: posts } = await pool.query(
-    postQuery(meId) + ' WHERE NOT p.hidden AND p.body ILIKE $1 ORDER BY p.created_at DESC LIMIT 50',
+    postQuery(meId) + ` WHERE NOT p.hidden AND ${visibleSql(meId)} AND p.body ILIKE $1 ORDER BY p.created_at DESC LIMIT 50`,
     [like]
   );
   const { rows: users } = await pool.query(
@@ -453,7 +643,8 @@ app.get('/api/trends', async (_req, res) => {
     FROM (
       SELECT lower((regexp_matches(body, '#[^\\s#]+', 'g'))[1]) AS tag
       FROM posts
-      WHERE NOT hidden AND created_at > now() - interval '7 days'
+      WHERE NOT hidden AND (publish_at IS NULL OR publish_at <= now())
+        AND created_at > now() - interval '7 days'
     ) t
     GROUP BY tag ORDER BY post_count DESC, tag ASC LIMIT 10
   `);
@@ -480,7 +671,7 @@ app.get('/api/plaza', async (req, res) => {
     'SELECT category, COUNT(*)::int AS n FROM businesses GROUP BY category'
   );
   const { rows: prPosts } = await pool.query(
-    postQuery(0) + ' WHERE p.is_pr AND NOT p.hidden AND b.id IS NOT NULL ORDER BY p.created_at DESC LIMIT 20'
+    postQuery(0) + ` WHERE p.is_pr AND NOT p.hidden AND ${visibleSql(0)} AND b.id IS NOT NULL ORDER BY p.created_at DESC LIMIT 20`
   );
   res.json({ businesses, counts, prPosts });
 });
