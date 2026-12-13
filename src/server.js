@@ -30,9 +30,10 @@ app.disable('x-powered-by');
 // marks the request as parsed, so the small global parser below then
 // skips those requests.
 app.post('/api/posts', express.json({ limit: '96mb' }));
-// Track registration carries one audio file of up to 20MB plus an
-// optional artwork image, base64-encoded (~34MB worst case).
-app.post('/api/tracks', express.json({ limit: '40mb' }));
+// Track registration carries one media file — audio up to 20MB or a
+// video up to 50MB — plus an optional artwork image, base64-encoded
+// (~70MB worst case for a video work).
+app.post('/api/tracks', express.json({ limit: '96mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -465,7 +466,7 @@ async function validateLibraryMusic(input) {
     return { error: 'invalid music attachment' };
   }
   const { rows } = await pool.query(
-    "SELECT id, title, artist, category, artwork_media_id FROM tracks WHERE id = $1 AND status = 'active'",
+    "SELECT id, title, artist, category, media_kind, program, artwork_media_id FROM tracks WHERE id = $1 AND status = 'active'",
     [trackId]
   );
   if (!rows[0]) return { error: 'track is not available' };
@@ -477,6 +478,8 @@ async function validateLibraryMusic(input) {
       title: tr.title,
       artist: tr.artist,
       category: tr.category,
+      mediaKind: tr.media_kind || 'audio',
+      program: tr.program || 'artist',
       artwork: tr.artwork_media_id ? `/api/tracks/${tr.id}/artwork` : null,
     },
   };
@@ -985,32 +988,46 @@ app.post('/api/plans/:id/subscribe', authRequired, (_req, res) => {
   res.status(503).json({ error: 'billing_coming_soon', message: '決済機能は近日公開です。課金は発生しません。' });
 });
 
-/* --------------------- artist / creator track catalog -------------------- */
-/* Paid listing for independent artists AND public figures (entertainers,
-   athletes, creators): they register their own songs and voice / audio
-   content, grant Loop the licence to attach and stream it inside posts,
-   and every user can then attach a listed track to a post in full.
-   A track is attachable only while status = 'active'.
+/* --------------------- creator works catalog (tracks) -------------------- */
+/* Paid listing for independent artists AND other creators and public
+   figures (actors, film directors, comedians, entertainers, athletes,
+   ...): they register their own works — songs, voice / audio content
+   and video works (films, comedy sketches, performances, ...) — grant
+   Loop the licence to attach and stream them inside posts, and every
+   user can then attach a listed work to a post in full.
+   A work is attachable only while status = 'active'.
+
+   The catalog is split into TWO PROGRAMS (user decision, 2026-12-13):
+   'artist' — the artist program, for music artists, listing audio
+   works (songs, voice pieces); and 'creator' — the creator /
+   public-figure program, for actors, film directors, comedians,
+   athletes and other creators / public figures, listing video works
+   (films, comedy sketches, performances, ...) mainly, audio works
+   also accepted. Attachment, playback and the celebrity badge work
+   the same in both programs.
 
    LISTING FEE (user decision — change it here, this is the single
-   place): a flat ¥980 per artist per month, for an unlimited number
-   of tracks (NOT per track).
+   place): a flat ¥980 per program per month, for an unlimited number
+   of works (NOT per work). Listing in both programs costs the fee
+   twice (once per program).
    STRIPE INTEGRATION POINT: billing is stubbed while the Stripe account
    is under review, exactly like the subscriptions above. When Stripe is
-   connected, charge TRACK_LISTING.feeMonthlyJpy once per artist (the
-   POST /api/tracks/:id/pay stub below is the current connection point)
-   and flip the artist's tracks to 'active' from the payment webhook;
+   connected, charge TRACK_LISTING.feeMonthlyJpy once per program per
+   registrant (the POST /api/tracks/:id/pay stub below is the current
+   connection point) and flip that program's tracks to 'active' from
+   the payment webhook;
    until then tracks wait in 'pending_payment' and an admin can
    activate them manually after checking (see the /api/admin/tracks
    endpoints). No charge is made and no card is collected anywhere
    yet. */
-const TRACK_LISTING = { feeMonthlyJpy: 980, currency: 'JPY', billing: 'coming_soon', per: 'artist', tracks: 'unlimited' };
+const TRACK_LISTING = { feeMonthlyJpy: 980, currency: 'JPY', billing: 'coming_soon', per: 'program', tracks: 'unlimited' };
 const TRACK_AUDIO_MAX_BYTES = 20 * 1024 * 1024;
-const TRACK_CATEGORIES = ['music', 'voice', 'other'];
+const TRACK_CATEGORIES = ['music', 'voice', 'other', 'video'];
+const TRACK_PROGRAMS = ['artist', 'creator'];
 
 const TRACK_SELECT = `
   SELECT tr.id, tr.owner_id, tr.title, tr.artist, tr.genre, tr.category,
-         tr.media_id, tr.artwork_media_id, tr.consent_at, tr.status, tr.created_at,
+         tr.media_kind, tr.program, tr.media_id, tr.artwork_media_id, tr.consent_at, tr.status, tr.created_at,
          u.username AS owner_username, u.display_name AS owner_name,
          u.is_celebrity AS owner_is_celebrity
   FROM tracks tr JOIN users u ON u.id = tr.owner_id
@@ -1023,6 +1040,8 @@ function trackJson(row) {
     artist: row.artist,
     genre: row.genre,
     category: row.category,
+    media_kind: row.media_kind || 'audio',
+    program: row.program || 'artist',
     status: row.status,
     owner_id: row.owner_id,
     owner_username: row.owner_username,
@@ -1043,9 +1062,9 @@ function trackVisibleTo(row, user) {
 }
 
 app.post('/api/tracks', authRequired, async (req, res) => {
-  const { title, artist, genre, category, consent, audio, artwork } = req.body || {};
+  const { title, artist, genre, category, program, consent, audio, video, artwork } = req.body || {};
   if (consent !== true) {
-    return res.status(400).json({ error: 'rights consent is required to register a track' });
+    return res.status(400).json({ error: 'rights consent is required to register a work' });
   }
   const trTitle = String(title || '').trim().slice(0, 100);
   const trArtist = String(artist || '').trim().slice(0, 100);
@@ -1053,10 +1072,42 @@ app.post('/api/tracks', authRequired, async (req, res) => {
     return res.status(400).json({ error: 'title and artist are required (max 100 chars)' });
   }
   const trGenre = genre ? String(genre).trim().slice(0, 50) : null;
-  const trCategory = TRACK_CATEGORIES.includes(category) ? category : 'music';
-  const av = validateAudio(audio, TRACK_AUDIO_MAX_BYTES);
-  if (av.error) return res.status(400).json({ error: av.error });
-  if (!av.item) return res.status(400).json({ error: 'an audio file is required' });
+  let trCategory = TRACK_CATEGORIES.includes(category) ? category : 'music';
+  /* The catalog has two programs: 'artist' (music artists, audio
+     works) and 'creator' (creators / public figures, video works
+     mainly, audio also accepted). An omitted program is inferred from
+     the file kind (video -> creator, audio -> artist). */
+  if (program != null && !TRACK_PROGRAMS.includes(program)) {
+    return res.status(400).json({ error: 'unknown program' });
+  }
+  let trProgram = program || null;
+  /* A work carries exactly one media file: an audio file (song / voice
+     piece) or a video file (a video work, which always lands in the
+     'video' category). */
+  if (audio != null && video != null) {
+    return res.status(400).json({ error: 'send either an audio file or a video file, not both' });
+  }
+  let mediaItem = null;
+  let mediaKind = 'audio';
+  if (video != null) {
+    const vv = validateVideo(video);
+    if (vv.error) return res.status(400).json({ error: vv.error });
+    mediaItem = vv.item;
+    mediaKind = 'video';
+    trCategory = 'video';
+  } else {
+    const av = validateAudio(audio, TRACK_AUDIO_MAX_BYTES);
+    if (av.error) return res.status(400).json({ error: av.error });
+    if (!av.item) return res.status(400).json({ error: 'an audio or video file is required' });
+    if (trCategory === 'video') {
+      return res.status(400).json({ error: 'a video work needs a video file' });
+    }
+    mediaItem = av.item;
+  }
+  if (!trProgram) trProgram = mediaKind === 'video' ? 'creator' : 'artist';
+  if (trProgram === 'artist' && mediaKind === 'video') {
+    return res.status(400).json({ error: 'the artist program lists audio works only; video works belong to the creator program' });
+  }
   let artworkItem = null;
   if (artwork !== undefined && artwork !== null) {
     const mv = validateMedia([artwork]);
@@ -1067,8 +1118,8 @@ app.post('/api/tracks', authRequired, async (req, res) => {
   try {
     await client.query('BEGIN');
     const { rows: am } = await client.query(
-      "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES (NULL, $1, $2, 'audio', $3) RETURNING id",
-      [req.user.id, av.item.mime, av.item.data]
+      "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES (NULL, $1, $2, $3, $4) RETURNING id",
+      [req.user.id, mediaItem.mime, mediaKind, mediaItem.data]
     );
     let artworkMediaId = null;
     if (artworkItem) {
@@ -1079,9 +1130,9 @@ app.post('/api/tracks', authRequired, async (req, res) => {
       artworkMediaId = im[0].id;
     }
     const { rows } = await client.query(
-      `INSERT INTO tracks (owner_id, title, artist, genre, category, media_id, artwork_media_id, consent_at, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, now(), 'pending_payment') RETURNING id`,
-      [req.user.id, trTitle, trArtist, trGenre, trCategory, am[0].id, artworkMediaId]
+      `INSERT INTO tracks (owner_id, title, artist, genre, category, media_kind, program, media_id, artwork_media_id, consent_at, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), 'pending_payment') RETURNING id`,
+      [req.user.id, trTitle, trArtist, trGenre, trCategory, mediaKind, trProgram, am[0].id, artworkMediaId]
     );
     await client.query('COMMIT');
     const { rows: full } = await pool.query(TRACK_SELECT + ' WHERE tr.id = $1', [rows[0].id]);
@@ -1111,8 +1162,8 @@ app.delete('/api/tracks/:id', authRequired, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* Payment of the artist's flat listing fee (¥980/month per artist,
-   unlimited tracks). STUB (see the section comment above): returns 503
+/* Payment of the flat listing fee (¥980/month per program, unlimited
+   works). STUB (see the section comment above): returns 503
    until Stripe is connected and nothing is charged. While billing is
    stubbed, the per-track status flow is unchanged — tracks stay in
    'pending_payment' until an admin activates them. */
@@ -1129,14 +1180,21 @@ app.post('/api/tracks/:id/pay', authRequired, async (req, res) => {
   });
 });
 
-/* The public library: listed (active) tracks only. q matches title /
-   artist; genre and category narrow the list exactly. */
+/* The public library: listed (active) works only, split by program
+   ('artist' / 'creator'). q matches title / artist; program, genre
+   and category narrow the list exactly. Search and filters apply
+   within the selected program. */
 app.get('/api/music/library', authOptional, async (req, res) => {
   const q = String(req.query.q || '').trim();
   const genre = String(req.query.genre || '').trim();
   const category = String(req.query.category || '').trim();
+  const program = String(req.query.program || '').trim();
   const params = [];
   let where = "WHERE tr.status = 'active'";
+  if (program && TRACK_PROGRAMS.includes(program)) {
+    params.push(program);
+    where += ` AND tr.program = $${params.length}`;
+  }
   if (q) {
     params.push('%' + q.replace(/[%_]/g, '') + '%');
     where += ` AND (tr.title ILIKE $${params.length} OR tr.artist ILIKE $${params.length})`;
@@ -1152,20 +1210,26 @@ app.get('/api/music/library', authOptional, async (req, res) => {
   const { rows } = await pool.query(
     TRACK_SELECT + ` ${where} ORDER BY tr.created_at DESC LIMIT 50`, params
   );
+  const genreParams = [];
+  let genreWhere = "WHERE status = 'active' AND genre IS NOT NULL AND genre <> ''";
+  if (program && TRACK_PROGRAMS.includes(program)) {
+    genreParams.push(program);
+    genreWhere += ` AND program = $${genreParams.length}`;
+  }
   const { rows: genres } = await pool.query(
-    "SELECT DISTINCT genre FROM tracks WHERE status = 'active' AND genre IS NOT NULL AND genre <> '' ORDER BY genre"
+    `SELECT DISTINCT genre FROM tracks ${genreWhere} ORDER BY genre`, genreParams
   );
   res.json({ tracks: rows.map(trackJson), genres: genres.map((g) => g.genre), listing: TRACK_LISTING });
 });
 
-/* Streams a track's audio (Range supported, so players can seek) and its
-   artwork image. Hidden / deleted / not-yet-paid tracks are not served
-   to the public — existing post cards then show the track as
-   unavailable. */
+/* Streams a work's media file — audio or video, whichever was
+   registered (Range supported, so players can seek) — and its artwork
+   image. Hidden / deleted / not-yet-paid works are not served to the
+   public — existing post cards then show the work as unavailable. */
 async function serveTrackFile(req, res, kind) {
   const { rows } = await pool.query(
     `SELECT tr.status, tr.owner_id,
-            m.mime AS audio_mime, m.data AS audio_data,
+            m.mime AS file_mime, m.data AS file_data,
             a.mime AS art_mime, a.data AS art_data
      FROM tracks tr
      LEFT JOIN media m ON m.id = tr.media_id
@@ -1177,14 +1241,14 @@ async function serveTrackFile(req, res, kind) {
   if (!row || !trackVisibleTo(row, req.user)) {
     return res.status(404).json({ error: 'track not available' });
   }
-  if (kind === 'audio') {
-    if (!row.audio_data) return res.status(404).json({ error: 'track not available' });
-    return sendBufferWithRange(req, res, row.audio_data, row.audio_mime);
+  if (kind === 'file') {
+    if (!row.file_data) return res.status(404).json({ error: 'track not available' });
+    return sendBufferWithRange(req, res, row.file_data, row.file_mime);
   }
   if (!row.art_data) return res.status(404).json({ error: 'no artwork' });
   return sendBufferWithRange(req, res, row.art_data, row.art_mime);
 }
-app.get('/api/tracks/:id/stream', authOptional, (req, res) => serveTrackFile(req, res, 'audio'));
+app.get('/api/tracks/:id/stream', authOptional, (req, res) => serveTrackFile(req, res, 'file'));
 app.get('/api/tracks/:id/artwork', authOptional, (req, res) => serveTrackFile(req, res, 'artwork'));
 
 /* Admin: review registered tracks and flip their listing status.
