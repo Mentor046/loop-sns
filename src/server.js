@@ -23,11 +23,12 @@ const POST_LIMIT = 500;        // characters for free accounts
 const POST_LIMIT_PAID = 2000;  // long-post allowance shown on the plans page (stub)
 
 app.disable('x-powered-by');
-// The special-booth composer uploads images as base64 JSON, so creating a
-// post needs a much larger body limit than the rest of the API. This parser
+// The composers upload attachments as base64 JSON (up to 4 images of 5MB
+// plus one 10MB music file is roughly 40MB encoded), so creating a post
+// needs a much larger body limit than the rest of the API. This parser
 // runs first for POST /api/posts only; body-parser marks the request as
 // parsed, so the small global parser below then skips those requests.
-app.post('/api/posts', express.json({ limit: '32mb' }));
+app.post('/api/posts', express.json({ limit: '48mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -231,7 +232,7 @@ const POST_SELECT = `
          EXISTS(SELECT 1 FROM likes   WHERE post_id = p.id AND user_id = $ME)::bool AS liked,
          EXISTS(SELECT 1 FROM reposts WHERE post_id = p.id AND user_id = $ME)::bool AS reposted,
          EXISTS(SELECT 1 FROM saves   WHERE post_id = p.id AND user_id = $ME)::bool AS saved,
-         (SELECT COALESCE(json_agg(json_build_object('id', m.id, 'mime', m.mime) ORDER BY m.id), '[]'::json)
+         (SELECT COALESCE(json_agg(json_build_object('id', m.id, 'mime', m.mime, 'kind', m.kind) ORDER BY m.id), '[]'::json)
             FROM media m WHERE m.post_id = p.id) AS media,
          (SELECT json_build_object(
             'id', pl.id,
@@ -264,9 +265,10 @@ function visibleSql(meId) {
   return `(p.publish_at IS NULL OR p.publish_at <= now() OR p.user_id = ${me})`;
 }
 
-/* Media attachments (special booth): images only, at most 4 per post and
-   5MB each, sent as base64 inside the JSON body. The declared type is
-   cross-checked against the file's magic bytes. */
+/* Media attachments: images for top-level posts in every board, plus one
+   music file on home / free-booth posts. Files are sent as base64 inside
+   the JSON body and the declared type is cross-checked against the
+   file's magic bytes. */
 const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const MEDIA_MAX_PER_POST = 4;
 const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
@@ -303,6 +305,54 @@ function validateMedia(input) {
   return { items };
 }
 
+/* Music attachments (home / free booth): one file per post, at most 10MB,
+   mp3 / m4a / wav / ogg. Browsers report the same format under several
+   mime names (audio/x-m4a, audio/wave, ...), so declared types are first
+   mapped to a format kind; the canonical mime of that kind is what gets
+   stored and served. */
+const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+const AUDIO_MIME_KIND = {
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a',
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav',
+  'audio/ogg': 'ogg',
+};
+const AUDIO_KIND_MIME = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg' };
+
+function sniffAudioKind(buf) {
+  // MP3: an ID3 tag, or an MPEG audio frame sync (0xFF, then 111xxxxx).
+  if (buf.length >= 3 && buf.subarray(0, 3).toString('ascii') === 'ID3') return 'mp3';
+  if (buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return 'mp3';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WAVE') return 'wav';
+  if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS') return 'ogg';
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii');
+    if (brand.startsWith('M4A') || brand.startsWith('M4B') || brand.startsWith('M4P')) return 'm4a';
+  }
+  return null;
+}
+
+/* Returns { item: {mime, data(Buffer)} | null } or { error } for the
+   single optional music file of a post. */
+function validateAudio(input) {
+  if (input === undefined || input === null) return { item: null };
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    return { error: 'music must be a single file' };
+  }
+  const kind = AUDIO_MIME_KIND[input.mime];
+  if (!kind || typeof input.data !== 'string') {
+    return { error: 'music must be mp3, m4a, wav or ogg' };
+  }
+  const buf = Buffer.from(input.data, 'base64');
+  if (!buf.length || buf.length > AUDIO_MAX_BYTES) {
+    return { error: 'music must be at most 10MB' };
+  }
+  if (sniffAudioKind(buf) !== kind) {
+    return { error: 'music data does not match its declared type' };
+  }
+  return { item: { mime: AUDIO_KIND_MIME[kind], data: buf } };
+}
+
 /* Returns { options: [..] } or { error } for a poll definition. */
 function validatePoll(input) {
   if (input === undefined || input === null) return { options: null };
@@ -316,7 +366,7 @@ function validatePoll(input) {
 }
 
 app.post('/api/posts', authRequired, async (req, res) => {
-  const { body, linkUrl, priceText, isPr, parentId, board, media, poll, publishAt } = req.body || {};
+  const { body, linkUrl, priceText, isPr, parentId, board, media, audio, poll, publishAt } = req.body || {};
   const text = String(body || '').trim();
   if (text.length > POST_LIMIT_PAID) {
     return res.status(400).json({ error: `post is too long (max ${POST_LIMIT_PAID} chars)` });
@@ -341,31 +391,41 @@ app.post('/api/posts', authRequired, async (req, res) => {
     return res.status(400).json({ error: 'link must be an http(s) URL' });
   }
 
-  /* Images, polls and scheduling exist only on top-level special-booth
-     posts; everywhere else the fields are ignored. */
+  /* Attachments live on top-level posts only (replies never carry them):
+     images in every board, one music file on home / free-booth posts.
+     Polls and scheduling remain special-booth only; fields a board does
+     not support are ignored. */
   let mediaItems = [];
+  let audioItem = null;
   let pollOptions = null;
   let publishAtTs = null;
-  if (!parent && postBoard === 'special') {
+  if (!parent) {
     const mv = validateMedia(media);
     if (mv.error) return res.status(400).json({ error: mv.error });
     mediaItems = mv.items;
-    const pv = validatePoll(poll);
-    if (pv.error) return res.status(400).json({ error: pv.error });
-    pollOptions = pv.options;
-    if (publishAt) {
-      const when = new Date(publishAt);
-      if (Number.isNaN(when.getTime())) {
-        return res.status(400).json({ error: 'invalid publish time' });
+    if (postBoard !== 'special') {
+      const av = validateAudio(audio);
+      if (av.error) return res.status(400).json({ error: av.error });
+      audioItem = av.item;
+    }
+    if (postBoard === 'special') {
+      const pv = validatePoll(poll);
+      if (pv.error) return res.status(400).json({ error: pv.error });
+      pollOptions = pv.options;
+      if (publishAt) {
+        const when = new Date(publishAt);
+        if (Number.isNaN(when.getTime())) {
+          return res.status(400).json({ error: 'invalid publish time' });
+        }
+        if (when.getTime() > Date.now() + 365 * 24 * 3600 * 1000) {
+          return res.status(400).json({ error: 'publish time is too far in the future' });
+        }
+        // A time in the past simply publishes immediately.
+        if (when.getTime() > Date.now()) publishAtTs = when.toISOString();
       }
-      if (when.getTime() > Date.now() + 365 * 24 * 3600 * 1000) {
-        return res.status(400).json({ error: 'publish time is too far in the future' });
-      }
-      // A time in the past simply publishes immediately.
-      if (when.getTime() > Date.now()) publishAtTs = when.toISOString();
     }
   }
-  if (!text && !mediaItems.length && !pollOptions) {
+  if (!text && !mediaItems.length && !audioItem && !pollOptions) {
     return res.status(400).json({ error: 'post body required' });
   }
 
@@ -380,8 +440,14 @@ app.post('/api/posts', authRequired, async (req, res) => {
     const postId = rows[0].id;
     for (const item of mediaItems) {
       await client.query(
-        'INSERT INTO media (post_id, user_id, mime, data) VALUES ($1, $2, $3, $4)',
+        "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES ($1, $2, $3, 'image', $4)",
         [postId, req.user.id, item.mime, item.data]
+      );
+    }
+    if (audioItem) {
+      await client.query(
+        "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES ($1, $2, $3, 'audio', $4)",
+        [postId, req.user.id, audioItem.mime, audioItem.data]
       );
     }
     if (pollOptions) {
@@ -401,8 +467,10 @@ app.post('/api/posts', authRequired, async (req, res) => {
   }
 });
 
-/* Serves one attached image. Media of hidden posts is not served, and
-   media of a still-scheduled post is visible only to its author. */
+/* Serves one attachment (image or music). Media of hidden posts is not
+   served, and media of a still-scheduled post is visible only to its
+   author. Single-range requests are honoured so the audio player can
+   seek. */
 app.get('/api/media/:id', authOptional, async (req, res) => {
   const meId = req.user ? req.user.id : 0;
   const { rows } = await pool.query(
@@ -412,9 +480,29 @@ app.get('/api/media/:id', authOptional, async (req, res) => {
     [req.params.id, meId]
   );
   if (!rows[0]) return res.status(404).json({ error: 'media not found' });
+  const buf = rows[0].data;
   res.setHeader('Content-Type', rows[0].mime);
   res.setHeader('Cache-Control', 'private, max-age=86400');
-  res.send(rows[0].data);
+  res.setHeader('Accept-Ranges', 'bytes');
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && (m[1] !== '' || m[2] !== '')) {
+    let start, end;
+    if (m[1] === '') {          // suffix range: the last N bytes
+      start = Math.max(0, buf.length - Number(m[2]));
+      end = buf.length - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] === '' ? buf.length - 1 : Math.min(Number(m[2]), buf.length - 1);
+    }
+    if (start > end || start >= buf.length) {
+      res.setHeader('Content-Range', `bytes */${buf.length}`);
+      return res.status(416).end();
+    }
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
+    return res.send(buf.subarray(start, end + 1));
+  }
+  res.send(buf);
 });
 
 /* One vote per user per poll; a second vote is rejected. */
