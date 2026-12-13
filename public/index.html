@@ -650,7 +650,7 @@ const I18N = {
     track_consent:'この楽曲・音声コンテンツについて、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します',
     track_submit:'登録を申請する', my_tracks:'自分の登録コンテンツ', admin_tracks:'運営用：掲載管理',
     tracks_billing_note:'決済機能は近日公開です。現在は課金されません。申請後は運営の確認を経て掲載が始まります。',
-    track_fee_fmt:'掲載料: 月額 ¥{fee}／曲', pay_btn:'支払う', status_label:'状態',
+    track_fee_fmt:'掲載料: 月額 ¥{fee}（アーティスト定額・何曲でも登録できます）', pay_btn:'支払う', status_label:'状態',
     status_pending_payment:'支払い待ち（掲載待ち）', status_active:'掲載中', status_hidden:'非表示', status_deleted:'削除済み',
     no_tracks:'登録されたコンテンツはまだありません', consent_required:'権利の許諾に同意してください',
     track_required:'タイトル・名義・音声ファイルが必要です', apply:'変更',
@@ -720,7 +720,7 @@ const I18N = {
     track_consent:'I hold the rights needed to have this music / audio content attached to posts and played / streamed within Loop, and I grant Loop that use.',
     track_submit:'Submit for listing', my_tracks:'Your registered content', admin_tracks:'Admin: listing management',
     tracks_billing_note:'Billing is coming soon — you will not be charged now. Listings start after an operator check.',
-    track_fee_fmt:'Listing fee: ¥{fee} / month per track', pay_btn:'Pay', status_label:'Status',
+    track_fee_fmt:'Listing fee: ¥{fee} / month per artist — register as many tracks as you like', pay_btn:'Pay', status_label:'Status',
     status_pending_payment:'Awaiting payment (not listed yet)', status_active:'Listed', status_hidden:'Hidden', status_deleted:'Deleted',
     no_tracks:'No content registered yet', consent_required:'Please agree to the rights licence',
     track_required:'Title, credit and an audio file are required', apply:'Apply',
@@ -2082,7 +2082,7 @@ function myTrackRowHtml(tr, fee) {
     <span class="tstatus">${t('status_label')}: ${t('status_' + tr.status)}</span>
     ${tr.genre ? `<span class="tstatus">${esc(tr.genre)}</span>` : ''}</div>
     <div style="font-weight:700">${esc(tr.title)}</div>
-    <div class="muted">${esc(tr.artist)} ・ ${t('track_fee_fmt').replace('{fee}', Number(fee).toLocaleString())}</div>
+    <div class="muted">${esc(tr.artist)}</div>
     <div class="row" style="margin-top:.35rem">${payBtn}${delBtn}</div>
   </div></div>`;
 }
