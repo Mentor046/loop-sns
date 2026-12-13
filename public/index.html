@@ -5,17 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loop — ビジネスをしたい人のためのSNS</title>
 <style>
-  :root{--green:#14532d;--gold:#b8860b;--bg:#f7f7f2;--card:#fff;--line:#e3e3d8;--muted:#777}
+  :root{--green:#14532d;--gold:#b8860b;--pink:#FF2E88;--bg:#fff;--card:#fff;--line:#e3e3d8;--muted:#777}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:#222}
   a{color:var(--green);text-decoration:none}
   header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);z-index:10}
-  .bar{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:.75rem;padding:.55rem 1rem}
-  .logo{font-weight:800;font-size:1.35rem;color:var(--green);letter-spacing:.02em}
-  .logo span{color:var(--gold)}
-  nav.main{display:flex;gap:.25rem;margin-left:.5rem}
-  nav.main button,.ghost{background:none;border:none;padding:.45rem .7rem;border-radius:999px;cursor:pointer;font-size:.92rem;color:#333}
-  nav.main button.active{background:var(--green);color:#fff}
+  .bar{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.75rem;padding:.55rem 1rem}
+  .bar-left{display:flex;align-items:center;min-width:0}
+  .bar-right{display:flex;align-items:center;justify-content:flex-end;gap:.4rem;min-width:0}
+  .logo{font-weight:900;font-size:1.55rem;color:var(--pink);letter-spacing:.02em;cursor:pointer;text-align:center;line-height:1}
+  .ghost{background:none;border:none;padding:.45rem .7rem;border-radius:999px;cursor:pointer;font-size:.92rem;color:#333}
+  .avatar{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;color:#fff;font-weight:800;font-size:1rem;flex:none;user-select:none}
+  .avatar.av-sm{width:32px;height:32px;font-size:.9rem}
+  .avatar.av-lg{width:52px;height:52px;font-size:1.45rem}
+  .avatar.guest{background:#bbb}
+  #avatarBtn{background:none;border:none;padding:0;cursor:pointer;border-radius:50%;line-height:0}
+  .hbtn{display:inline-flex;align-items:center;gap:.3rem;background:#fff;border:1px solid var(--line);border-radius:999px;padding:.42rem .75rem;cursor:pointer;font-size:.85rem;color:#333;white-space:nowrap}
+  .hbtn:hover{border-color:var(--pink);color:var(--pink)}
+  @media(max-width:560px){.hbtn .hlabel{display:none}.hbtn{padding:.42rem .55rem}.logo{font-size:1.35rem}}
+  #drawerOverlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:65;display:none}
+  #drawerOverlay.open{display:block}
+  #drawer{position:fixed;top:0;left:0;bottom:0;width:288px;max-width:86vw;background:#fff;z-index:70;transform:translateX(-105%);transition:transform .22s ease;box-shadow:2px 0 18px rgba(0,0,0,.18);overflow-y:auto;padding:1rem .9rem}
+  #drawer.open{transform:none}
+  .drawer-user{border-bottom:1px solid var(--line);padding-bottom:.8rem;margin-bottom:.6rem}
+  .drawer-user .dname{font-weight:800;font-size:1.05rem;margin-top:.45rem}
+  .drawer-user .dhandle{color:var(--muted);font-size:.88rem}
+  .drawer-counts{margin-top:.35rem;font-size:.88rem;color:#333}
+  .drawer-counts .connlink{cursor:pointer}
+  .drawer-counts .connlink:hover{color:var(--pink);text-decoration:underline}
+  .dnav{display:flex;flex-direction:column;gap:.15rem}
+  .dnav button,.dnav a{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;background:none;border:none;padding:.6rem .55rem;border-radius:10px;cursor:pointer;font-size:.98rem;color:#222;text-decoration:none}
+  .dnav button:hover,.dnav a:hover{background:#fdf0f6}
+  .dnav button.active{background:#fdf0f6;color:var(--pink);font-weight:700}
+  .dnav .dhead{font-size:.75rem;color:var(--muted);padding:.7rem .55rem .2rem;font-weight:700}
+  .drawer-foot{border-top:1px solid var(--line);margin-top:.7rem;padding-top:.7rem;display:flex;gap:.5rem;flex-wrap:wrap}
+  .connlink{cursor:pointer}
+  .connlink:hover{color:var(--pink);text-decoration:underline}
   .spacer{flex:1}
   .btn{background:var(--green);color:#fff;border:none;padding:.5rem 1rem;border-radius:999px;cursor:pointer;font-size:.92rem}
   .btn.sub{background:#fff;color:var(--green);border:1px solid var(--green)}
@@ -31,7 +56,7 @@
   .row{display:flex;gap:.5rem;align-items:center}
   .post{border-bottom:1px solid var(--line);padding:.85rem 0}
   .post:last-child{border-bottom:none}
-  .phead{display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}
+  .phead{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
   .pname{font-weight:700}
   .phandle{color:var(--muted);font-size:.85rem}
   .ptime{color:var(--muted);font-size:.8rem;margin-left:auto}
@@ -86,19 +111,41 @@
 <body>
 <header>
   <div class="bar">
-    <div class="logo">L<span>oo</span>p</div>
-    <nav class="main">
-      <button data-view="home" class="active" data-i18n="nav_home">ホーム</button>
-      <button data-view="free" data-i18n="nav_free">フリーブース</button>
-      <button data-view="special" data-i18n="nav_special">専用ブース</button>
-      <button data-view="plaza" data-i18n="nav_plaza">ビジネス広場</button>
-      <button data-view="plans" data-i18n="nav_plans">プレミアム</button>
-    </nav>
-    <div class="spacer"></div>
-    <button class="ghost" id="langBtn">EN</button>
-    <span id="authArea"></span>
+    <div class="bar-left">
+      <button id="avatarBtn" aria-label="menu"></button>
+    </div>
+    <div class="logo" id="logoBtn">Loop</div>
+    <div class="bar-right">
+      <button class="hbtn" id="followersBtn">👥<span class="hlabel" data-i18n="followers">フォロワー</span></button>
+      <button class="hbtn" id="searchBtn">🔍<span class="hlabel" data-i18n="friend_search">友達検索</span></button>
+    </div>
   </div>
 </header>
+
+<!-- ACCOUNT DRAWER (opens from the header avatar) -->
+<div id="drawerOverlay"></div>
+<aside id="drawer" aria-hidden="true">
+  <div class="drawer-user" id="drawerUser"></div>
+  <nav class="dnav" id="drawerNav">
+    <button data-view="home">🏠 <span data-i18n="nav_home">ホーム</span></button>
+    <button data-view="free">💬 <span data-i18n="nav_free">フリーブース</span></button>
+    <button data-view="special">📷 <span data-i18n="nav_special">専用ブース</span></button>
+    <button data-view="plaza">🏢 <span data-i18n="nav_plaza">ビジネス広場</span></button>
+    <button data-view="plans">💎 <span data-i18n="nav_plans">プレミアム</span></button>
+    <button data-view="discover">🔍 <span data-i18n="friend_search">友達検索</span></button>
+    <button id="drawerProfileBtn">👤 <span data-i18n="profile">プロフィール</span></button>
+    <button id="drawerEditBtn">✏️ <span data-i18n="edit_profile">プロフィールを編集</span></button>
+    <button data-view="warnings">🔔 <span data-i18n="warnings_link">運営からのお知らせ</span></button>
+    <div class="dhead" data-i18n="legal">法定ページ</div>
+    <a href="/legal/terms.html">📄 <span data-i18n="terms">利用規約</span></a>
+    <a href="/legal/privacy.html">📄 <span data-i18n="privacy">プライバシーポリシー</span></a>
+    <a href="/legal/tokushoho.html">📄 <span data-i18n="tokushoho">特定商取引法に基づく表記</span></a>
+  </nav>
+  <div class="drawer-foot">
+    <button class="ghost" id="langBtn">EN</button>
+    <button class="btn sub hidden" id="drawerLogout" data-i18n="logout">ログアウト</button>
+  </div>
+</aside>
 
 <main>
   <section id="feedCol">
@@ -256,6 +303,34 @@
         <div id="warningList"></div>
       </div>
     </div>
+
+    <!-- CONNECTIONS (followers / following) -->
+    <div id="view-connections" class="hidden">
+      <div class="card">
+        <h2 id="connTitle"></h2>
+        <div class="tabs" id="connTabs">
+          <button data-ctab="followers" class="active" data-i18n="followers">フォロワー</button>
+          <button data-ctab="following" data-i18n="following">フォロー中</button>
+        </div>
+        <div id="connList"></div>
+      </div>
+    </div>
+
+    <!-- DISCOVER (friend search + recommended users) -->
+    <div id="view-discover" class="hidden">
+      <div class="card">
+        <h2 data-i18n="friend_search">友達検索</h2>
+        <input type="text" id="discoverBox" data-i18n-ph="search_ph" placeholder="検索（投稿・ユーザー）">
+        <div id="discoverResults" style="margin-top:.6rem"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="reco_title">おすすめのユーザー</h3>
+        <div>
+          <span class="chip active" id="discRecoAll" data-i18n="reco_all">すべて</span><span class="chip" id="discRecoCeleb" data-i18n="reco_celeb">著名人</span>
+        </div>
+        <div id="discRecoList"><span class="muted" data-i18n="need_login">ログインが必要です</span></div>
+      </div>
+    </div>
   </section>
 
   <aside class="side">
@@ -366,6 +441,7 @@
 /* ------------------------------- i18n ---------------------------------- */
 const I18N = {
   ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
+    friend_search:'友達検索', profile:'プロフィール', legal:'法定ページ',
     booth_title:'フリーブース', booth_sub:'誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。利用は無料です。',
     booth_ph:'ブースに書き込む',
     special_title:'専用ブース', special_sub:'写真やGIFを中心に投稿できるメディア専用ブースです。投票と予約投稿も使えます。利用は無料です。',
@@ -405,6 +481,7 @@ const I18N = {
     official:'公式', posts_unit:'件の投稿', edit_profile:'プロフィールを編集', bio_ph:'自己紹介',
     to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
   en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_plaza:'Business Plaza', nav_plans:'Premium',
+    friend_search:'Find friends', profile:'Profile', legal:'Legal',
     booth_title:'Free Booth', booth_sub:'A public board anyone can use for free. Posts are shown to everyone regardless of follows, and everyone can reply.',
     booth_ph:'Post to the booth',
     special_title:'Special Booth', special_sub:'A media booth for photos and GIFs, with polls and scheduled posts. Free to use.',
@@ -485,6 +562,20 @@ function buildInterestPicker(container, selected) {
 }
 const celebBadge = (u) => u && u.is_celebrity ? `<span class="cbadge">${t('celebrity')}</span>` : '';
 
+/* ------------------------------- avatars -------------------------------- */
+/* No uploaded avatar images exist, so an account icon is a colored circle
+   with the display name's initial; the color is stable per username. */
+const AV_COLORS = ['#FF2E88','#14532d','#b8860b','#5b4bc4','#0e7c86','#c0392b','#2d6cdf','#8a5a00'];
+function avatarColor(username) {
+  let h = 0;
+  for (const c of String(username || '')) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return AV_COLORS[h % AV_COLORS.length];
+}
+function avatarHtml(u, size) {
+  const initial = esc(String((u && (u.display_name || u.username)) || '?').trim().charAt(0) || '?');
+  return `<span class="avatar ${size || ''}" style="background:${avatarColor(u && u.username)}">${initial}</span>`;
+}
+
 async function api(method, path, body) {
   const r = await fetch(path, {
     method,
@@ -500,21 +591,93 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(lang === 'ja' ? 'ja-JP' : 
 
 /* ------------------------------- views --------------------------------- */
 function show(view) {
-  ['home','free','special','profile','post','plaza','plans','warnings'].forEach(v => {
+  ['home','free','special','profile','post','plaza','plans','warnings','connections','discover'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
-  document.querySelectorAll('nav.main button').forEach(b => {
+  document.querySelectorAll('#drawerNav button[data-view]').forEach(b => {
     b.classList.toggle('active', b.dataset.view === view);
   });
+  closeDrawer();
   if (view === 'home') loadTimeline(currentTl);
   if (view === 'free') loadBooth();
   if (view === 'special') loadSpecial();
   if (view === 'plaza') loadPlaza();
   if (view === 'plans') loadPlans();
   if (view === 'warnings') loadWarnings();
+  if (view === 'connections') loadConnections();
+  if (view === 'discover') loadDiscRecommended();
 }
-document.querySelectorAll('nav.main button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+document.querySelectorAll('#drawerNav button[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 document.getElementById('myWarningsLink').addEventListener('click', (e) => { e.preventDefault(); if (!me) return openAuth('login'); show('warnings'); });
+document.getElementById('logoBtn').addEventListener('click', () => show('home'));
+
+/* --------------------------- header & drawer ----------------------------- */
+function openDrawer() {
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('drawer').setAttribute('aria-hidden', 'false');
+  document.getElementById('drawerOverlay').classList.add('open');
+}
+function closeDrawer() {
+  const d = document.getElementById('drawer');
+  if (!d) return;
+  d.classList.remove('open');
+  d.setAttribute('aria-hidden', 'true');
+  document.getElementById('drawerOverlay').classList.remove('open');
+}
+document.getElementById('avatarBtn').addEventListener('click', openDrawer);
+document.getElementById('drawerOverlay').addEventListener('click', closeDrawer);
+document.getElementById('followersBtn').addEventListener('click', () => {
+  if (!me) return openAuth('login');
+  openConnections(me.id, 'followers', me.display_name);
+});
+document.getElementById('searchBtn').addEventListener('click', () => show('discover'));
+document.getElementById('drawerProfileBtn').addEventListener('click', () => {
+  if (!me) return openAuth('login');
+  openProfile(me.username);
+});
+document.getElementById('drawerEditBtn').addEventListener('click', async () => {
+  if (!me) return openAuth('login');
+  await openProfile(me.username);
+  const eb = document.getElementById('editProfileBtn');
+  if (eb) eb.click();
+});
+document.getElementById('drawerLogout').addEventListener('click', async () => {
+  await api('POST', '/api/auth/logout').catch(() => {});
+  token = ''; me = null;
+  localStorage.removeItem('loop_token'); localStorage.removeItem('loop_user');
+  disconnectWs();
+  renderAuth(); show('home');
+});
+function renderHeader() {
+  const btn = document.getElementById('avatarBtn');
+  btn.innerHTML = me ? avatarHtml(me) : '<span class="avatar guest">👤</span>';
+}
+async function renderDrawerUser() {
+  const box = document.getElementById('drawerUser');
+  document.getElementById('drawerLogout').classList.toggle('hidden', !me);
+  if (!me) {
+    box.innerHTML = `<div class="row">
+        <button class="btn sub" id="drawerLoginBtn">${t('login')}</button>
+        <button class="btn" id="drawerRegBtn">${t('register')}</button>
+      </div>`;
+    document.getElementById('drawerLoginBtn').addEventListener('click', () => { closeDrawer(); openAuth('login'); });
+    document.getElementById('drawerRegBtn').addEventListener('click', () => { closeDrawer(); openAuth('register'); });
+    return;
+  }
+  box.innerHTML = `${avatarHtml(me, 'av-lg')}
+    <div class="dname">${esc(me.display_name)} ${me.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(me)}</div>
+    <div class="dhandle">@${esc(me.username)}</div>
+    <div class="drawer-counts" id="drawerCounts">…</div>`;
+  try {
+    const { user } = await api('GET', '/api/users/' + encodeURIComponent(me.username));
+    const counts = document.getElementById('drawerCounts');
+    if (counts) counts.innerHTML =
+      `<span class="connlink" data-conn="followers">${user.follower_count} ${t('followers')}</span> ・ ` +
+      `<span class="connlink" data-conn="following">${user.following_count} ${t('following')}</span>`;
+    if (counts) counts.querySelectorAll('[data-conn]').forEach(n =>
+      n.addEventListener('click', () => openConnections(me.id, n.dataset.conn, me.display_name)));
+  } catch (e) { /* counts are decorative; the followers button still works */ }
+}
 
 /* ------------------------------- posts --------------------------------- */
 function pollHtml(p) {
@@ -541,6 +704,7 @@ function postHtml(p) {
     ? `<div class="media-grid ${p.media.length === 1 ? 'single' : ''}">${p.media.map(m => `<img src="/api/media/${m.id}" alt="" loading="lazy">`).join('')}</div>` : '';
   return `<div class="post" data-id="${p.id}">
     <div class="phead">
+      ${avatarHtml(p, 'av-sm')}
       <span class="pname" data-user="${esc(p.username)}" style="cursor:pointer">${esc(p.display_name)}</span>
       ${p.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(p)}
       <span class="phandle">@${esc(p.username)}</span>${biz}${scheduled}
@@ -767,6 +931,7 @@ function userCardHtml(u) {
   const canCall = me && u.id !== me.id;
   return `<div class="ucard" data-uid="${u.id}">
     <div class="phead">
+      ${avatarHtml(u, 'av-sm')}
       <span class="pname" data-user="${esc(u.username)}" style="cursor:pointer">${esc(u.display_name)}</span>
       ${u.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(u)}
       <span class="phandle">@${esc(u.username)}</span>
@@ -820,6 +985,71 @@ document.getElementById('recoCeleb').addEventListener('click', () => {
   loadRecommended();
 });
 
+/* ------------------------- connections (followers) ----------------------- */
+let connUserId = null;
+let connTab = 'followers';
+let connLabel = '';
+function openConnections(userId, tab, label) {
+  connUserId = userId;
+  connTab = tab || 'followers';
+  connLabel = label || '';
+  show('connections');
+}
+async function loadConnections() {
+  const list = document.getElementById('connList');
+  if (!connUserId) { list.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  document.getElementById('connTitle').textContent = connLabel;
+  document.querySelectorAll('#connTabs button').forEach(b =>
+    b.classList.toggle('active', b.dataset.ctab === connTab));
+  list.innerHTML = '<span class="muted">…</span>';
+  try {
+    const data = await api('GET', `/api/users/${connUserId}/${connTab}`);
+    list.innerHTML = data.users.length ? data.users.map(userCardHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindUserCards(list);
+  } catch (e) { list.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+document.querySelectorAll('#connTabs button').forEach(b => b.addEventListener('click', () => {
+  connTab = b.dataset.ctab;
+  loadConnections();
+}));
+
+/* ------------------------------ discover --------------------------------- */
+let discCelebOnly = false;
+async function loadDiscRecommended() {
+  const list = document.getElementById('discRecoList');
+  if (!me) { list.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  try {
+    const data = await api('GET', '/api/users/recommended' + (discCelebOnly ? '?type=celebrity' : ''));
+    list.innerHTML = data.users.length ? data.users.map(userCardHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    bindUserCards(list);
+  } catch (e) { list.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+document.getElementById('discRecoAll').addEventListener('click', () => {
+  discCelebOnly = false;
+  document.getElementById('discRecoAll').classList.add('active');
+  document.getElementById('discRecoCeleb').classList.remove('active');
+  loadDiscRecommended();
+});
+document.getElementById('discRecoCeleb').addEventListener('click', () => {
+  discCelebOnly = true;
+  document.getElementById('discRecoCeleb').classList.add('active');
+  document.getElementById('discRecoAll').classList.remove('active');
+  loadDiscRecommended();
+});
+let discoverTimer = null;
+document.getElementById('discoverBox').addEventListener('input', (e) => {
+  clearTimeout(discoverTimer);
+  discoverTimer = setTimeout(async () => {
+    const q = e.target.value.trim();
+    const box = document.getElementById('discoverResults');
+    if (!q) { box.innerHTML = ''; return; }
+    const data = await api('GET', '/api/search?q=' + encodeURIComponent(q));
+    box.innerHTML = data.users.map(userCardHtml).join('') + data.posts.map(postHtml).join('');
+    bindPosts(box);
+    bindUserCards(box);
+  }, 300);
+});
+
 /* ------------------------------ profile -------------------------------- */
 async function openProfile(username) {
   show('profile');
@@ -833,11 +1063,11 @@ async function openProfile(username) {
     const presetSel = userInterests.filter(i => INTEREST_CATS.includes(i));
     const customSel = userInterests.filter(i => !INTEREST_CATS.includes(i));
     card.innerHTML = `
-      <div class="phead"><span class="pname" style="font-size:1.2rem">${esc(user.display_name)}</span>
+      <div class="phead">${avatarHtml(user, 'av-lg')}<span class="pname" style="font-size:1.2rem">${esc(user.display_name)}</span>
       ${user.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(user)}<span class="phandle">@${esc(user.username)}</span></div>
       <p>${esc(user.bio || '')}</p>
       ${userInterests.length ? `<p>${userInterests.map(i => `<span class="ichip">${esc(i)}</span>`).join('')}</p>` : ''}
-      <p class="muted">${user.follower_count} followers ・ ${user.following_count} following</p>
+      <p class="muted"><span class="connlink" data-conn="followers">${user.follower_count} ${t('followers')}</span> ・ <span class="connlink" data-conn="following">${user.following_count} ${t('following')}</span></p>
       ${user.business_name ? `<p><span class="bizchip">${esc(user.business_name)} ・ ${esc(user.business_category)}</span><br><span class="muted">${esc(user.business_intro || '')}</span>
       ${user.business_shop_url ? `<br><a href="${esc(user.business_shop_url)}" target="_blank" rel="noopener">${t('shop')}</a>` : ''}</p>` : ''}
       ${mine ? `<button class="btn sub" id="editProfileBtn">${t('edit_profile')}</button>
@@ -867,6 +1097,8 @@ async function openProfile(username) {
         </div>` : ''}`;
     list.innerHTML = posts.length ? posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
     bindPosts(list);
+    card.querySelectorAll('[data-conn]').forEach(n =>
+      n.addEventListener('click', () => openConnections(user.id, n.dataset.conn, user.display_name)));
     const fb = document.getElementById('followBtn');
     if (fb) fb.addEventListener('click', async () => {
       const r = await api('POST', '/api/users/' + user.id + '/follow');
@@ -1065,23 +1297,9 @@ document.getElementById('authSubmit').addEventListener('click', async () => {
   } catch (e) { err.textContent = e.message; }
 });
 function renderAuth() {
-  const area = document.getElementById('authArea');
-  if (me) {
-    connectWs(); loadRecommended();
-    area.innerHTML = `<button class="ghost" id="meBtn">@${esc(me.username)}</button><button class="btn sub" id="logoutBtn">${t('logout')}</button>`;
-    document.getElementById('meBtn').addEventListener('click', () => openProfile(me.username));
-    document.getElementById('logoutBtn').addEventListener('click', async () => {
-      await api('POST', '/api/auth/logout').catch(() => {});
-      token = ''; me = null;
-      localStorage.removeItem('loop_token'); localStorage.removeItem('loop_user');
-      disconnectWs();
-      renderAuth(); show('home');
-    });
-  } else {
-    area.innerHTML = `<button class="btn sub" id="loginBtn">${t('login')}</button> <button class="btn" id="regBtn">${t('register')}</button>`;
-    document.getElementById('loginBtn').addEventListener('click', () => openAuth('login'));
-    document.getElementById('regBtn').addEventListener('click', () => openAuth('register'));
-  }
+  renderHeader();
+  renderDrawerUser();
+  if (me) { connectWs(); loadRecommended(); }
 }
 
 /* -------------------------------- report -------------------------------- */
