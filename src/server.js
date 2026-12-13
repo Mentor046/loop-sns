@@ -29,6 +29,9 @@ app.disable('x-powered-by');
 // runs first for POST /api/posts only; body-parser marks the request as
 // parsed, so the small global parser below then skips those requests.
 app.post('/api/posts', express.json({ limit: '48mb' }));
+// Track registration carries one audio file of up to 20MB plus an
+// optional artwork image, base64-encoded (~34MB worst case).
+app.post('/api/tracks', express.json({ limit: '40mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -223,7 +226,16 @@ app.patch('/api/me', authRequired, async (req, res) => {
 
 const POST_SELECT = `
   SELECT p.id, p.body, p.link_url, p.price_text, p.is_pr, p.parent_id,
-         p.board, p.hidden, p.created_at, p.publish_at,
+         p.board, p.hidden, p.created_at, p.publish_at, p.music,
+         CASE WHEN p.music IS NULL THEN NULL
+              WHEN p.music->>'type' = 'library'
+                THEN EXISTS(SELECT 1 FROM tracks tr
+                             WHERE tr.id = (p.music->>'trackId')::int AND tr.status = 'active')
+              ELSE TRUE END AS music_available,
+         (SELECT ou.username FROM tracks tr JOIN users ou ON ou.id = tr.owner_id
+           WHERE p.music->>'type' = 'library' AND tr.id = (p.music->>'trackId')::int) AS music_owner_username,
+         (SELECT ou.is_celebrity FROM tracks tr JOIN users ou ON ou.id = tr.owner_id
+           WHERE p.music->>'type' = 'library' AND tr.id = (p.music->>'trackId')::int) AS music_owner_celebrity,
          u.id AS author_id, u.username, u.display_name, u.is_official, u.is_celebrity,
          (SELECT COUNT(*) FROM likes   WHERE post_id = p.id)::int AS like_count,
          (SELECT COUNT(*) FROM reposts WHERE post_id = p.id)::int AS repost_count,
@@ -333,8 +345,9 @@ function sniffAudioKind(buf) {
 }
 
 /* Returns { item: {mime, data(Buffer)} | null } or { error } for the
-   single optional music file of a post. */
-function validateAudio(input) {
+   single optional music file of a post. maxBytes defaults to the post
+   attachment limit; catalog track uploads allow a larger file. */
+function validateAudio(input, maxBytes = AUDIO_MAX_BYTES) {
   if (input === undefined || input === null) return { item: null };
   if (typeof input !== 'object' || Array.isArray(input)) {
     return { error: 'music must be a single file' };
@@ -344,13 +357,40 @@ function validateAudio(input) {
     return { error: 'music must be mp3, m4a, wav or ogg' };
   }
   const buf = Buffer.from(input.data, 'base64');
-  if (!buf.length || buf.length > AUDIO_MAX_BYTES) {
-    return { error: 'music must be at most 10MB' };
+  if (!buf.length || buf.length > maxBytes) {
+    return { error: `music must be at most ${Math.round(maxBytes / 1024 / 1024)}MB` };
   }
   if (sniffAudioKind(buf) !== kind) {
     return { error: 'music data does not match its declared type' };
   }
   return { item: { mime: AUDIO_KIND_MIME[kind], data: buf } };
+}
+
+/* Sends a buffer with single-range support so audio players can seek.
+   Shared by post media and catalog track streaming. */
+function sendBufferWithRange(req, res, buf, mime) {
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Accept-Ranges', 'bytes');
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && (m[1] !== '' || m[2] !== '')) {
+    let start, end;
+    if (m[1] === '') {          // suffix range: the last N bytes
+      start = Math.max(0, buf.length - Number(m[2]));
+      end = buf.length - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] === '' ? buf.length - 1 : Math.min(Number(m[2]), buf.length - 1);
+    }
+    if (start > end || start >= buf.length) {
+      res.setHeader('Content-Range', `bytes */${buf.length}`);
+      return res.status(416).end();
+    }
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
+    return res.send(buf.subarray(start, end + 1));
+  }
+  return res.send(buf);
 }
 
 /* Returns { options: [..] } or { error } for a poll definition. */
@@ -365,8 +405,37 @@ function validatePoll(input) {
   return { options };
 }
 
+/* Validates a catalog-track attachment for a post. Only tracks that are
+   currently listed (status = 'active') can be newly attached; the stored
+   JSON is canonicalised server-side so titles/artists cannot be spoofed. */
+async function validateLibraryMusic(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || input.type !== 'library') {
+    return { error: 'invalid music attachment' };
+  }
+  const trackId = Number(input.trackId);
+  if (!Number.isInteger(trackId) || trackId <= 0) {
+    return { error: 'invalid music attachment' };
+  }
+  const { rows } = await pool.query(
+    "SELECT id, title, artist, category, artwork_media_id FROM tracks WHERE id = $1 AND status = 'active'",
+    [trackId]
+  );
+  if (!rows[0]) return { error: 'track is not available' };
+  const tr = rows[0];
+  return {
+    value: {
+      type: 'library',
+      trackId: tr.id,
+      title: tr.title,
+      artist: tr.artist,
+      category: tr.category,
+      artwork: tr.artwork_media_id ? `/api/tracks/${tr.id}/artwork` : null,
+    },
+  };
+}
+
 app.post('/api/posts', authRequired, async (req, res) => {
-  const { body, linkUrl, priceText, isPr, parentId, board, media, audio, poll, publishAt } = req.body || {};
+  const { body, linkUrl, priceText, isPr, parentId, board, media, audio, poll, publishAt, music } = req.body || {};
   const text = String(body || '').trim();
   if (text.length > POST_LIMIT_PAID) {
     return res.status(400).json({ error: `post is too long (max ${POST_LIMIT_PAID} chars)` });
@@ -399,6 +468,7 @@ app.post('/api/posts', authRequired, async (req, res) => {
   let audioItem = null;
   let pollOptions = null;
   let publishAtTs = null;
+  let musicLib = null;
   if (!parent) {
     const mv = validateMedia(media);
     if (mv.error) return res.status(400).json({ error: mv.error });
@@ -406,6 +476,11 @@ app.post('/api/posts', authRequired, async (req, res) => {
     const av = validateAudio(audio);
     if (av.error) return res.status(400).json({ error: av.error });
     audioItem = av.item;
+    if (music !== undefined && music !== null) {
+      const lv = await validateLibraryMusic(music);
+      if (lv.error) return res.status(400).json({ error: lv.error });
+      musicLib = lv.value;
+    }
     if (postBoard === 'special') {
       const pv = validatePoll(poll);
       if (pv.error) return res.status(400).json({ error: pv.error });
@@ -423,7 +498,7 @@ app.post('/api/posts', authRequired, async (req, res) => {
       }
     }
   }
-  if (!text && !mediaItems.length && !audioItem && !pollOptions) {
+  if (!text && !mediaItems.length && !audioItem && !pollOptions && !musicLib) {
     return res.status(400).json({ error: 'post body required' });
   }
 
@@ -431,9 +506,10 @@ app.post('/api/posts', authRequired, async (req, res) => {
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id, board, publish_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent, postBoard, publishAtTs]
+      `INSERT INTO posts (user_id, body, link_url, price_text, is_pr, parent_id, board, publish_at, music)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [req.user.id, text, link, priceText ? String(priceText).slice(0, 60) : null, !!isPr, parent, postBoard, publishAtTs,
+       musicLib ? JSON.stringify(musicLib) : null]
     );
     const postId = rows[0].id;
     for (const item of mediaItems) {
@@ -478,29 +554,7 @@ app.get('/api/media/:id', authOptional, async (req, res) => {
     [req.params.id, meId]
   );
   if (!rows[0]) return res.status(404).json({ error: 'media not found' });
-  const buf = rows[0].data;
-  res.setHeader('Content-Type', rows[0].mime);
-  res.setHeader('Cache-Control', 'private, max-age=86400');
-  res.setHeader('Accept-Ranges', 'bytes');
-  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-  if (m && (m[1] !== '' || m[2] !== '')) {
-    let start, end;
-    if (m[1] === '') {          // suffix range: the last N bytes
-      start = Math.max(0, buf.length - Number(m[2]));
-      end = buf.length - 1;
-    } else {
-      start = Number(m[1]);
-      end = m[2] === '' ? buf.length - 1 : Math.min(Number(m[2]), buf.length - 1);
-    }
-    if (start > end || start >= buf.length) {
-      res.setHeader('Content-Range', `bytes */${buf.length}`);
-      return res.status(416).end();
-    }
-    res.status(206);
-    res.setHeader('Content-Range', `bytes ${start}-${end}/${buf.length}`);
-    return res.send(buf.subarray(start, end + 1));
-  }
-  res.send(buf);
+  sendBufferWithRange(req, res, rows[0].data, rows[0].mime);
 });
 
 /* One vote per user per poll; a second vote is rejected. */
@@ -842,6 +896,230 @@ app.get('/api/plans', (_req, res) => {
 
 app.post('/api/plans/:id/subscribe', authRequired, (_req, res) => {
   res.status(503).json({ error: 'billing_coming_soon', message: '決済機能は近日公開です。課金は発生しません。' });
+});
+
+/* --------------------- artist / creator track catalog -------------------- */
+/* Paid listing for independent artists AND public figures (entertainers,
+   athletes, creators): they register their own songs and voice / audio
+   content, grant Loop the licence to attach and stream it inside posts,
+   and every user can then attach a listed track to a post in full.
+   A track is attachable only while status = 'active'.
+
+   LISTING FEE (proposed price — change it here, this is the single
+   place): ¥980 per track per month.
+   STRIPE INTEGRATION POINT: billing is stubbed while the Stripe account
+   is under review, exactly like the subscriptions above. When Stripe is
+   connected, charge TRACK_LISTING.feeMonthlyJpy in
+   POST /api/tracks/:id/pay (currently a 503) and flip the track to
+   'active' from the payment webhook; until then tracks wait in
+   'pending_payment' and an admin can activate them manually after
+   checking (see the /api/admin/tracks endpoints). No charge is made
+   and no card is collected anywhere yet. */
+const TRACK_LISTING = { feeMonthlyJpy: 980, currency: 'JPY', billing: 'coming_soon' };
+const TRACK_AUDIO_MAX_BYTES = 20 * 1024 * 1024;
+const TRACK_CATEGORIES = ['music', 'voice', 'other'];
+
+const TRACK_SELECT = `
+  SELECT tr.id, tr.owner_id, tr.title, tr.artist, tr.genre, tr.category,
+         tr.media_id, tr.artwork_media_id, tr.consent_at, tr.status, tr.created_at,
+         u.username AS owner_username, u.display_name AS owner_name,
+         u.is_celebrity AS owner_is_celebrity
+  FROM tracks tr JOIN users u ON u.id = tr.owner_id
+`;
+
+function trackJson(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    artist: row.artist,
+    genre: row.genre,
+    category: row.category,
+    status: row.status,
+    owner_id: row.owner_id,
+    owner_username: row.owner_username,
+    owner_name: row.owner_name,
+    owner_is_celebrity: !!row.owner_is_celebrity,
+    artwork_url: row.artwork_media_id ? `/api/tracks/${row.id}/artwork` : null,
+    stream_url: `/api/tracks/${row.id}/stream`,
+    consent_at: row.consent_at,
+    created_at: row.created_at,
+  };
+}
+
+/* A track's audio/artwork may be served when the track is listed
+   (active), or to its owner / an admin (preview and management). */
+function trackVisibleTo(row, user) {
+  if (row.status === 'active') return true;
+  return !!(user && (user.id === row.owner_id || user.is_admin));
+}
+
+app.post('/api/tracks', authRequired, async (req, res) => {
+  const { title, artist, genre, category, consent, audio, artwork } = req.body || {};
+  if (consent !== true) {
+    return res.status(400).json({ error: 'rights consent is required to register a track' });
+  }
+  const trTitle = String(title || '').trim().slice(0, 100);
+  const trArtist = String(artist || '').trim().slice(0, 100);
+  if (!trTitle || !trArtist) {
+    return res.status(400).json({ error: 'title and artist are required (max 100 chars)' });
+  }
+  const trGenre = genre ? String(genre).trim().slice(0, 50) : null;
+  const trCategory = TRACK_CATEGORIES.includes(category) ? category : 'music';
+  const av = validateAudio(audio, TRACK_AUDIO_MAX_BYTES);
+  if (av.error) return res.status(400).json({ error: av.error });
+  if (!av.item) return res.status(400).json({ error: 'an audio file is required' });
+  let artworkItem = null;
+  if (artwork !== undefined && artwork !== null) {
+    const mv = validateMedia([artwork]);
+    if (mv.error) return res.status(400).json({ error: mv.error });
+    artworkItem = mv.items[0] || null;
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: am } = await client.query(
+      "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES (NULL, $1, $2, 'audio', $3) RETURNING id",
+      [req.user.id, av.item.mime, av.item.data]
+    );
+    let artworkMediaId = null;
+    if (artworkItem) {
+      const { rows: im } = await client.query(
+        "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES (NULL, $1, $2, 'image', $3) RETURNING id",
+        [req.user.id, artworkItem.mime, artworkItem.data]
+      );
+      artworkMediaId = im[0].id;
+    }
+    const { rows } = await client.query(
+      `INSERT INTO tracks (owner_id, title, artist, genre, category, media_id, artwork_media_id, consent_at, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now(), 'pending_payment') RETURNING id`,
+      [req.user.id, trTitle, trArtist, trGenre, trCategory, am[0].id, artworkMediaId]
+    );
+    await client.query('COMMIT');
+    const { rows: full } = await pool.query(TRACK_SELECT + ' WHERE tr.id = $1', [rows[0].id]);
+    res.status(201).json({ track: trackJson(full[0]), listing: TRACK_LISTING });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+});
+
+app.get('/api/tracks/mine', authRequired, async (req, res) => {
+  const { rows } = await pool.query(
+    TRACK_SELECT + ' WHERE tr.owner_id = $1 ORDER BY tr.created_at DESC LIMIT 100',
+    [req.user.id]
+  );
+  res.json({ tracks: rows.map(trackJson), listing: TRACK_LISTING });
+});
+
+app.delete('/api/tracks/:id', authRequired, async (req, res) => {
+  const { rowCount } = await pool.query(
+    "UPDATE tracks SET status = 'deleted' WHERE id = $1 AND owner_id = $2 AND status <> 'deleted'",
+    [req.params.id, req.user.id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'track not found or not yours' });
+  res.json({ ok: true });
+});
+
+/* Payment for one track's listing. STUB (see the section comment above):
+   returns 503 until Stripe is connected; the track stays in
+   'pending_payment' and nothing is charged. */
+app.post('/api/tracks/:id/pay', authRequired, async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id FROM tracks WHERE id = $1 AND owner_id = $2',
+    [req.params.id, req.user.id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'track not found or not yours' });
+  res.status(503).json({
+    error: 'billing_coming_soon',
+    message: '決済機能は近日公開です。課金は発生しません。',
+    listing: TRACK_LISTING,
+  });
+});
+
+/* The public library: listed (active) tracks only. q matches title /
+   artist; genre and category narrow the list exactly. */
+app.get('/api/music/library', authOptional, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const genre = String(req.query.genre || '').trim();
+  const category = String(req.query.category || '').trim();
+  const params = [];
+  let where = "WHERE tr.status = 'active'";
+  if (q) {
+    params.push('%' + q.replace(/[%_]/g, '') + '%');
+    where += ` AND (tr.title ILIKE $${params.length} OR tr.artist ILIKE $${params.length})`;
+  }
+  if (genre) {
+    params.push(genre);
+    where += ` AND tr.genre = $${params.length}`;
+  }
+  if (category && TRACK_CATEGORIES.includes(category)) {
+    params.push(category);
+    where += ` AND tr.category = $${params.length}`;
+  }
+  const { rows } = await pool.query(
+    TRACK_SELECT + ` ${where} ORDER BY tr.created_at DESC LIMIT 50`, params
+  );
+  const { rows: genres } = await pool.query(
+    "SELECT DISTINCT genre FROM tracks WHERE status = 'active' AND genre IS NOT NULL AND genre <> '' ORDER BY genre"
+  );
+  res.json({ tracks: rows.map(trackJson), genres: genres.map((g) => g.genre), listing: TRACK_LISTING });
+});
+
+/* Streams a track's audio (Range supported, so players can seek) and its
+   artwork image. Hidden / deleted / not-yet-paid tracks are not served
+   to the public — existing post cards then show the track as
+   unavailable. */
+async function serveTrackFile(req, res, kind) {
+  const { rows } = await pool.query(
+    `SELECT tr.status, tr.owner_id,
+            m.mime AS audio_mime, m.data AS audio_data,
+            a.mime AS art_mime, a.data AS art_data
+     FROM tracks tr
+     LEFT JOIN media m ON m.id = tr.media_id
+     LEFT JOIN media a ON a.id = tr.artwork_media_id
+     WHERE tr.id = $1`,
+    [req.params.id]
+  );
+  const row = rows[0];
+  if (!row || !trackVisibleTo(row, req.user)) {
+    return res.status(404).json({ error: 'track not available' });
+  }
+  if (kind === 'audio') {
+    if (!row.audio_data) return res.status(404).json({ error: 'track not available' });
+    return sendBufferWithRange(req, res, row.audio_data, row.audio_mime);
+  }
+  if (!row.art_data) return res.status(404).json({ error: 'no artwork' });
+  return sendBufferWithRange(req, res, row.art_data, row.art_mime);
+}
+app.get('/api/tracks/:id/stream', authOptional, (req, res) => serveTrackFile(req, res, 'audio'));
+app.get('/api/tracks/:id/artwork', authOptional, (req, res) => serveTrackFile(req, res, 'artwork'));
+
+/* Admin: review registered tracks and flip their listing status.
+   Activating a track is how listings start before payments go live
+   (the operator checks rights consent and, later, payment). This is a
+   content-listing switch only — it never touches the owner's account,
+   in line with the no-freeze policy. */
+app.get('/api/admin/tracks', authRequired, adminRequired, async (_req, res) => {
+  const { rows } = await pool.query(
+    TRACK_SELECT + ' ORDER BY tr.created_at DESC LIMIT 100'
+  );
+  res.json({ tracks: rows.map(trackJson), listing: TRACK_LISTING });
+});
+
+app.post('/api/admin/tracks/:id/status', authRequired, adminRequired, async (req, res) => {
+  const { status } = req.body || {};
+  if (!['active', 'hidden', 'pending_payment'].includes(status)) {
+    return res.status(400).json({ error: 'status must be active, hidden or pending_payment' });
+  }
+  const { rowCount } = await pool.query(
+    'UPDATE tracks SET status = $1 WHERE id = $2',
+    [status, req.params.id]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'track not found' });
+  const { rows } = await pool.query(TRACK_SELECT + ' WHERE tr.id = $1', [req.params.id]);
+  res.json({ track: trackJson(rows[0]) });
 });
 
 /* ------------------------------- moderation ------------------------------- */
