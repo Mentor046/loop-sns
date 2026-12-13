@@ -144,6 +144,8 @@
   .mcard .minfo{flex:1;min-width:0}
   .mcard .mtitle{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mcard audio{width:100%;margin-top:.3rem}
+  .mcard video{width:100%;max-height:320px;background:#000;border-radius:8px;margin-top:.3rem}
+  .trow video{width:100%;max-height:240px;background:#000;border-radius:8px;margin-top:.3rem}
   .libbadge{font-size:.68rem;background:var(--green);color:#fff;border-radius:6px;padding:.1rem .4rem;font-weight:700}
   .catbadge{font-size:.68rem;border:1px solid var(--green);color:var(--green);border-radius:6px;padding:.05rem .35rem;font-weight:700}
   .tstatus{font-size:.72rem;border:1px solid var(--line);border-radius:6px;padding:.05rem .4rem;color:#555}
@@ -220,7 +222,7 @@
     <button data-view="chats">✉️ <span data-i18n="nav_chat">チャット</span><span class="chat-unread hidden" id="drawerChatBadge">0</span></button>
     <button data-view="plaza">🏢 <span data-i18n="nav_plaza">ビジネス広場</span></button>
     <button data-view="plans">💎 <span data-i18n="nav_plans">プレミアム</span></button>
-    <button data-view="tracks">🎵 <span data-i18n="nav_tracks">楽曲・音声を登録</span></button>
+    <button data-view="tracks">🎵 <span data-i18n="nav_tracks">作品を登録</span></button>
     <button data-view="discover">🔍 <span data-i18n="friend_search">友達検索</span></button>
     <button id="drawerProfileBtn">👤 <span data-i18n="profile">プロフィール</span></button>
     <button id="drawerEditBtn">✏️ <span data-i18n="edit_profile">プロフィールを編集</span></button>
@@ -428,20 +430,26 @@
       </div>
     </div>
 
-    <!-- TRACKS (artist / creator catalog registration) -->
+    <!-- TRACKS (creator works catalog registration) -->
     <div id="view-tracks" class="hidden">
       <div class="card">
-        <h2 data-i18n="tracks_title">楽曲・音声コンテンツの登録</h2>
-        <p class="muted" data-i18n="tracks_sub">アーティスト・著名人の方が、楽曲や音声コンテンツを掲載できます。掲載されたコンテンツは、Loopの全ユーザーが投稿に全曲・全編添付できます。</p>
+        <h2 data-i18n="tracks_title">作品の登録（楽曲・音声・映像）</h2>
+        <p class="muted" data-i18n="tracks_sub">アーティスト・俳優・映画監督・お笑い芸人・スポーツ選手などのクリエイター／著名人の方が、楽曲・音声・映像などの作品を掲載できます。掲載された作品は、Loopの全ユーザーが投稿に全曲・全編添付できます。</p>
         <div id="trackFeeInfo" class="muted" style="margin-bottom:.6rem"></div>
-        <input type="text" id="trkTitle" maxlength="100" data-i18n-ph="track_title_ph" placeholder="タイトル（曲名・コンテンツ名）">
+        <div class="tabs" id="trkProgramTabs" style="margin-bottom:.4rem">
+          <button type="button" data-tprog="artist" class="active" data-i18n="program_artist">アーティスト参加型カタログ</button>
+          <button type="button" data-tprog="creator" data-i18n="program_creator">クリエイター著名人参加型カタログ</button>
+        </div>
+        <p class="muted" id="trkProgramDesc" data-i18n="program_artist_desc">音楽アーティスト向けのプログラムです。楽曲・ボイスなどの音声作品を掲載できます。</p>
+        <input type="text" id="trkTitle" maxlength="100" data-i18n-ph="track_title_ph" placeholder="タイトル（作品名・曲名）">
         <div style="height:.5rem"></div>
-        <input type="text" id="trkArtist" maxlength="100" data-i18n-ph="track_artist_ph" placeholder="アーティスト名・名義">
+        <input type="text" id="trkArtist" maxlength="100" data-i18n-ph="track_artist_ph" placeholder="制作者名・アーティスト名・名義">
         <div style="height:.5rem"></div>
         <div class="row">
           <select id="trkCategory" style="flex:1">
             <option value="music" data-i18n="cat_music">楽曲</option>
             <option value="voice" data-i18n="cat_voice">ボイス・音声コンテンツ（応援メッセージ・テーマボイス等）</option>
+            <option value="video" id="trkCategoryVideo" data-i18n="cat_video" hidden>映像作品（映画・コント・パフォーマンス等）</option>
             <option value="other" data-i18n="cat_other">その他</option>
           </select>
           <input type="text" id="trkGenre" maxlength="50" data-i18n-ph="track_genre_ph" placeholder="ジャンル（任意）" style="flex:1">
@@ -449,13 +457,16 @@
         <div class="row" style="margin-top:.6rem">
           <label class="btn sub" for="trkAudio" style="cursor:pointer">🎵 <span data-i18n="track_audio_btn">音声ファイルを選ぶ</span></label>
           <input type="file" id="trkAudio" accept="audio/*" class="hidden">
+          <label class="btn sub hidden" id="trkVideoLabel" for="trkVideo" style="cursor:pointer">🎬 <span data-i18n="track_video_btn">映像ファイルを選ぶ</span></label>
+          <input type="file" id="trkVideo" accept="video/*" class="hidden">
           <label class="btn sub" for="trkArtwork" style="cursor:pointer">🖼 <span data-i18n="track_artwork_btn">ジャケット画像（任意）</span></label>
           <input type="file" id="trkArtwork" accept="image/*" class="hidden">
         </div>
         <div id="trkAudioChip" style="margin-top:.4rem"></div>
+        <div id="trkVideoChip" style="margin-top:.4rem"></div>
         <div class="thumbs" id="trkArtThumb"></div>
-        <div class="muted" data-i18n="track_file_note">音声は20MBまで（mp3 / m4a / wav / ogg）／ジャケットは1枚5MBまで（jpeg / png / gif / webp）</div>
-        <label class="muted" style="display:block;margin-top:.7rem"><input type="checkbox" id="trkConsent"> <span data-i18n="track_consent">この楽曲・音声コンテンツについて、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します</span></label>
+        <div class="muted" data-i18n="track_file_note">音声は20MBまで（mp3 / m4a / wav / ogg）／映像は50MBまで（mp4 / webm / mov）／ジャケットは1枚5MBまで（jpeg / png / gif / webp）。音声と映像はどちらか1つを登録します</div>
+        <label class="muted" style="display:block;margin-top:.7rem"><input type="checkbox" id="trkConsent"> <span data-i18n="track_consent">この作品（楽曲・音声・映像）について、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します</span></label>
         <div class="row" style="margin-top:.6rem">
           <button class="btn" id="trkSubmit" data-i18n="track_submit">登録を申請する</button>
         </div>
@@ -463,7 +474,7 @@
         <p class="muted" data-i18n="tracks_billing_note">決済機能は近日公開です。現在は課金されません。申請後は運営の確認を経て掲載が始まります。</p>
       </div>
       <div class="card">
-        <h3 data-i18n="my_tracks">自分の登録コンテンツ</h3>
+        <h3 data-i18n="my_tracks">自分の登録作品</h3>
         <div id="myTrackList"></div>
       </div>
       <div class="card hidden" id="adminTrackCard">
@@ -647,6 +658,10 @@
       <button data-mtab="file" data-i18n="music_tab_file">ファイルを持ち込む</button>
     </div>
     <div id="musicLibPane">
+      <div class="tabs" id="musicProgTabs" style="margin-bottom:.5rem">
+        <button data-mprog="artist" class="active" data-i18n="program_artist">アーティスト参加型カタログ</button>
+        <button data-mprog="creator" data-i18n="program_creator">クリエイター著名人参加型カタログ</button>
+      </div>
       <div class="row">
         <input type="text" id="musicSearch" data-i18n-ph="music_search_ph" placeholder="タイトル・アーティストで検索" style="flex:2">
         <select id="musicGenre" style="flex:1"></select>
@@ -655,10 +670,11 @@
         <button data-mcat="" class="active" data-i18n="cat_all">すべて</button>
         <button data-mcat="music" data-i18n="cat_music">楽曲</button>
         <button data-mcat="voice" data-i18n="cat_voice_short">ボイス・音声</button>
+        <button data-mcat="video" class="hidden" data-i18n="cat_video_short">映像作品</button>
         <button data-mcat="other" data-i18n="cat_other">その他</button>
       </div>
       <div id="musicLibList" style="margin-top:.4rem"></div>
-      <p class="muted" style="margin-top:.6rem"><a href="#" id="musicRegisterLink" data-i18n="register_my_track">自分の楽曲・音声を登録する（アーティスト・著名人向け）</a></p>
+      <p class="muted" style="margin-top:.6rem"><a href="#" id="musicRegisterLink" data-i18n="register_my_track">自分の作品を登録する（クリエイター・著名人向け）</a></p>
     </div>
     <div id="musicFilePane" class="hidden">
       <p class="muted" data-i18n="music_file_sub">自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。</p>
@@ -715,25 +731,30 @@ const I18N = {
     special_ph:'写真と一緒にひとこと（画像だけでも投稿できます）',
     add_images:'画像を追加', img_note:'最大4枚・1枚5MBまで（写真 / GIF）',
     add_music:'音楽を追加', attach_note:'画像は最大4枚・1枚5MBまで／動画は1本・50MBまで（mp4 / webm / mov、画像とは同時不可）／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）',
-    nav_tracks:'楽曲・音声を登録', loop_library:'Loopライブラリ', track_unavailable:'この楽曲・音声は現在利用できません',
+    nav_tracks:'作品を登録', loop_library:'Loopライブラリ', track_unavailable:'この作品は現在利用できません',
     music_tab_library:'Loopライブラリ', music_tab_file:'ファイルを持ち込む', music_search_ph:'タイトル・アーティストで検索',
     music_file_sub:'自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。',
-    music_file_btn:'ファイルを選ぶ', attach_track:'付ける', register_my_track:'自分の楽曲・音声を登録する（アーティスト・著名人向け）',
-    all_genres:'ジャンル：すべて', track_audio_too_big:'音声は20MBまでです',
+    music_file_btn:'ファイルを選ぶ', attach_track:'付ける', register_my_track:'自分の作品を登録する（クリエイター・著名人向け）',
+    all_genres:'ジャンル：すべて', track_audio_too_big:'音声は20MBまでです', track_video_too_big:'映像は50MBまでです',
     cat_all:'すべて', cat_music:'楽曲', cat_voice:'ボイス・音声コンテンツ（応援メッセージ・テーマボイス等）',
-    cat_voice_short:'ボイス・音声', cat_other:'その他',
-    tracks_title:'楽曲・音声コンテンツの登録',
-    tracks_sub:'アーティスト・著名人の方が、楽曲や音声コンテンツを掲載できます。掲載されたコンテンツは、Loopの全ユーザーが投稿に全曲・全編添付できます。',
-    track_title_ph:'タイトル（曲名・コンテンツ名）', track_artist_ph:'アーティスト名・名義', track_genre_ph:'ジャンル（任意）',
-    track_audio_btn:'音声ファイルを選ぶ', track_artwork_btn:'ジャケット画像（任意）',
-    track_file_note:'音声は20MBまで（mp3 / m4a / wav / ogg）／ジャケットは1枚5MBまで（jpeg / png / gif / webp）',
-    track_consent:'この楽曲・音声コンテンツについて、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します',
-    track_submit:'登録を申請する', my_tracks:'自分の登録コンテンツ', admin_tracks:'運営用：掲載管理',
+    cat_voice_short:'ボイス・音声', cat_video_short:'映像作品', cat_other:'その他',
+    cat_video:'映像作品（映画・コント・パフォーマンス等）',
+    program_artist:'アーティスト参加型カタログ', program_creator:'クリエイター著名人参加型カタログ',
+    program_artist_short:'アーティスト', program_creator_short:'クリエイター著名人',
+    program_artist_desc:'音楽アーティスト向けのプログラムです。楽曲・ボイスなどの音声作品を掲載できます。',
+    program_creator_desc:'俳優・映画監督・お笑い芸人・スポーツ選手などのクリエイター／著名人向けのプログラムです。映像作品（映画・コント・パフォーマンス等）を中心に、音声作品も掲載できます。',
+    tracks_title:'作品の登録（楽曲・音声・映像）',
+    tracks_sub:'作品の掲載は2つのプログラム制です。音楽アーティストの方は「アーティスト参加型カタログ」、俳優・映画監督・お笑い芸人・スポーツ選手などのクリエイター／著名人の方は「クリエイター著名人参加型カタログ」から登録してください。掲載された作品は、Loopの全ユーザーが投稿に全曲・全編添付できます。',
+    track_title_ph:'タイトル（作品名・曲名）', track_artist_ph:'制作者名・アーティスト名・名義', track_genre_ph:'ジャンル（任意）',
+    track_audio_btn:'音声ファイルを選ぶ', track_video_btn:'映像ファイルを選ぶ', track_artwork_btn:'ジャケット画像（任意）',
+    track_file_note:'音声は20MBまで（mp3 / m4a / wav / ogg）／映像は50MBまで（mp4 / webm / mov）／ジャケットは1枚5MBまで（jpeg / png / gif / webp）。音声と映像はどちらか1つを登録します',
+    track_consent:'この作品（楽曲・音声・映像）について、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します',
+    track_submit:'登録を申請する', my_tracks:'自分の登録作品', admin_tracks:'運営用：掲載管理',
     tracks_billing_note:'決済機能は近日公開です。現在は課金されません。申請後は運営の確認を経て掲載が始まります。',
-    track_fee_fmt:'掲載料: 月額 ¥{fee}（アーティスト定額・何曲でも登録できます）', pay_btn:'支払う', status_label:'状態',
+    track_fee_fmt:'掲載料: 月額 ¥{fee}（プログラムごとの定額・作品数は無制限。両方のプログラムに登録する場合は、それぞれ月額料金がかかります）', pay_btn:'支払う', status_label:'状態',
     status_pending_payment:'支払い待ち（掲載待ち）', status_active:'掲載中', status_hidden:'非表示', status_deleted:'削除済み',
-    no_tracks:'登録されたコンテンツはまだありません', consent_required:'権利の許諾に同意してください',
-    track_required:'タイトル・名義・音声ファイルが必要です', apply:'変更',
+    no_tracks:'登録された作品はまだありません', consent_required:'権利の許諾に同意してください',
+    track_required:'タイトル・名義・ファイル（音声または映像）が必要です', apply:'変更',
     audio_too_big:'音楽は10MBまでです', audio_type:'対応形式は mp3 / m4a / wav / ogg です',
     emoji_btn:'絵文字', emoji_recent:'よく使う', emoji_faces:'顔・感情', emoji_hearts:'ハート・記号',
     emoji_animals:'動物・自然', emoji_food:'食べ物', emoji_activity:'活動・スポーツ',
@@ -792,25 +813,30 @@ const I18N = {
     special_ph:'Say something with your photo (images alone are fine too)',
     add_images:'Add images', img_note:'Up to 4 images, 5MB each (photos / GIF)',
     add_music:'Add music', attach_note:'Images: up to 4, 5MB each / Video: 1 file, up to 50MB (mp4 / webm / mov, not together with images) / Music: 1 file, up to 10MB (mp3 / m4a / wav / ogg)',
-    nav_tracks:'Register music / audio', loop_library:'Loop Library', track_unavailable:'This track is currently unavailable',
+    nav_tracks:'Register a work', loop_library:'Loop Library', track_unavailable:'This work is currently unavailable',
     music_tab_library:'Loop Library', music_tab_file:'Upload a file', music_search_ph:'Search by title or artist',
     music_file_sub:'Upload your own audio file to attach it (1 file, up to 10MB, mp3 / m4a / wav / ogg).',
-    music_file_btn:'Choose a file', attach_track:'Attach', register_my_track:'Register your own music / audio (for artists & public figures)',
-    all_genres:'All genres', track_audio_too_big:'Audio must be at most 20MB',
+    music_file_btn:'Choose a file', attach_track:'Attach', register_my_track:'Register your own work (for creators & public figures)',
+    all_genres:'All genres', track_audio_too_big:'Audio must be at most 20MB', track_video_too_big:'Video must be at most 50MB',
     cat_all:'All', cat_music:'Music', cat_voice:'Voice / audio content (cheering messages, theme voices, etc.)',
-    cat_voice_short:'Voice / audio', cat_other:'Other',
-    tracks_title:'Register music & audio content',
-    tracks_sub:'Artists and public figures can list songs and audio content here. Listed content can be attached in full to posts by every Loop user.',
-    track_title_ph:'Title (song / content name)', track_artist_ph:'Artist name / credit', track_genre_ph:'Genre (optional)',
-    track_audio_btn:'Choose an audio file', track_artwork_btn:'Artwork image (optional)',
-    track_file_note:'Audio: up to 20MB (mp3 / m4a / wav / ogg) / Artwork: 1 image, up to 5MB (jpeg / png / gif / webp)',
-    track_consent:'I hold the rights needed to have this music / audio content attached to posts and played / streamed within Loop, and I grant Loop that use.',
-    track_submit:'Submit for listing', my_tracks:'Your registered content', admin_tracks:'Admin: listing management',
+    cat_voice_short:'Voice / audio', cat_video_short:'Video work', cat_other:'Other',
+    cat_video:'Video work (films, comedy sketches, performances, etc.)',
+    program_artist:'Artist Program', program_creator:'Creator & Public Figure Program',
+    program_artist_short:'Artist', program_creator_short:'Creator / Public figure',
+    program_artist_desc:'For music artists: list audio works such as songs and voice pieces.',
+    program_creator_desc:'For creators and public figures — actors, film directors, comedians, athletes and more: list video works (films, comedy sketches, performances, etc.), and audio works too.',
+    tracks_title:'Register a work (music, audio, video)',
+    tracks_sub:'Listings run under two programs: music artists use the Artist Program; creators and public figures — actors, film directors, comedians, athletes and more — use the Creator & Public Figure Program. Listed works can be attached in full to posts by every Loop user.',
+    track_title_ph:'Title (work / song name)', track_artist_ph:'Creator / artist name / credit', track_genre_ph:'Genre (optional)',
+    track_audio_btn:'Choose an audio file', track_video_btn:'Choose a video file', track_artwork_btn:'Artwork image (optional)',
+    track_file_note:'Audio: up to 20MB (mp3 / m4a / wav / ogg) / Video: up to 50MB (mp4 / webm / mov) / Artwork: 1 image, up to 5MB (jpeg / png / gif / webp). Register either one audio or one video file.',
+    track_consent:'I hold the rights needed to have this work (music, audio or video) attached to posts and played / streamed within Loop, and I grant Loop that use.',
+    track_submit:'Submit for listing', my_tracks:'Your registered works', admin_tracks:'Admin: listing management',
     tracks_billing_note:'Billing is coming soon — you will not be charged now. Listings start after an operator check.',
-    track_fee_fmt:'Listing fee: ¥{fee} / month per artist — register as many tracks as you like', pay_btn:'Pay', status_label:'Status',
+    track_fee_fmt:'Listing fee: ¥{fee} / month flat per program — unlimited works. Listing in both programs costs the fee for each.', pay_btn:'Pay', status_label:'Status',
     status_pending_payment:'Awaiting payment (not listed yet)', status_active:'Listed', status_hidden:'Hidden', status_deleted:'Deleted',
-    no_tracks:'No content registered yet', consent_required:'Please agree to the rights licence',
-    track_required:'Title, credit and an audio file are required', apply:'Apply',
+    no_tracks:'No works registered yet', consent_required:'Please agree to the rights licence',
+    track_required:'Title, credit and a file (audio or video) are required', apply:'Apply',
     audio_too_big:'Music must be at most 10MB', audio_type:'Supported formats: mp3 / m4a / wav / ogg',
     emoji_btn:'Emoji', emoji_recent:'Recent', emoji_faces:'Faces & feelings', emoji_hearts:'Hearts & symbols',
     emoji_animals:'Animals & nature', emoji_food:'Food', emoji_activity:'Activities & sports',
@@ -1046,7 +1072,8 @@ function pollHtml(p) {
   return `<div class="poll">${opts}<div class="muted">${total} ${t('votes_unit')}</div></div>`;
 }
 function catLabel(cat) {
-  return cat === 'voice' ? t('cat_voice_short') : cat === 'other' ? t('cat_other') : t('cat_music');
+  return cat === 'voice' ? t('cat_voice_short') : cat === 'video' ? t('cat_video_short')
+    : cat === 'other' ? t('cat_other') : t('cat_music');
 }
 /* A catalog track attached to a post renders as a music card. When the
    track has been deleted or hidden, the server reports it unavailable
@@ -1063,11 +1090,14 @@ function musicCardHtml(p) {
     ? `<span class="pname" data-user="${esc(p.music_owner_username)}" style="cursor:pointer">${esc(m.artist)}</span>`
     : esc(m.artist);
   const celeb = p.music_owner_celebrity ? ' ' + celebBadge({ is_celebrity: true }) : '';
+  const player = m.mediaKind === 'video'
+    ? `<video controls playsinline preload="metadata" ${m.artwork ? `poster="${esc(m.artwork)}"` : ''} src="/api/tracks/${Number(m.trackId)}/stream"></video>`
+    : `<audio controls preload="metadata" src="/api/tracks/${Number(m.trackId)}/stream"></audio>`;
   return `<div class="mcard">${art}<div class="minfo">
     <div><span class="libbadge">${t('loop_library')}</span> <span class="catbadge">${catLabel(m.category)}</span></div>
     <div class="mtitle">${esc(m.title)}</div>
     <div class="muted">${artist}${celeb}</div>
-    <audio controls preload="metadata" src="/api/tracks/${Number(m.trackId)}/stream"></audio>
+    ${player}
   </div></div>`;
 }
 function postHtml(p) {
@@ -1269,7 +1299,7 @@ function createAttach(prefix, errId) {
     /* Used by the music picker: attach a catalog track (clears any
        uploaded file — one music slot per post). */
     setLib(track) {
-      state.lib = { type: 'library', trackId: track.id, title: track.title, artist: track.artist, category: track.category, artwork: track.artwork_url || null };
+      state.lib = { type: 'library', trackId: track.id, title: track.title, artist: track.artist, category: track.category, mediaKind: track.media_kind || 'audio', artwork: track.artwork_url || null };
       state.audio = null;
       render();
     },
@@ -2018,8 +2048,9 @@ async function loadVideos() {
    the existing upload handling is reused untouched). */
 let musicTarget = 'compose';
 let musicCat = '';
+let musicProg = 'artist';  // library tab: 'artist' | 'creator'
 function setMusicTargetLib(track) {
-  const lib = { type: 'library', trackId: track.id, title: track.title, artist: track.artist, category: track.category, artwork: track.artwork_url || null };
+  const lib = { type: 'library', trackId: track.id, title: track.title, artist: track.artist, category: track.category, mediaKind: track.media_kind || 'audio', artwork: track.artwork_url || null };
   if (musicTarget === 'compose') composeAttach.setLib(track);
   else if (musicTarget === 'booth') boothAttach.setLib(track);
   else { spLib = lib; spAudio = null; renderSpAudioChip(); }
@@ -2051,6 +2082,23 @@ document.querySelectorAll('#musicCatTabs button').forEach(b =>
       x.classList.toggle('active', x.dataset.mcat === musicCat));
     loadLibrary();
   }));
+/* The library is split by program; search / genre / category filters
+   apply within the selected program's tab. The video category tab only
+   exists in the creator program. */
+document.querySelectorAll('#musicProgTabs button').forEach(b =>
+  b.addEventListener('click', () => {
+    musicProg = b.dataset.mprog === 'creator' ? 'creator' : 'artist';
+    document.querySelectorAll('#musicProgTabs button').forEach(x =>
+      x.classList.toggle('active', x.dataset.mprog === musicProg));
+    const videoTab = document.querySelector('#musicCatTabs [data-mcat="video"]');
+    if (videoTab) videoTab.classList.toggle('hidden', musicProg !== 'creator');
+    if (musicProg !== 'creator' && musicCat === 'video') {
+      musicCat = '';
+      document.querySelectorAll('#musicCatTabs button').forEach(x =>
+        x.classList.toggle('active', x.dataset.mcat === ''));
+    }
+    loadLibrary();
+  }));
 document.getElementById('musicCancel').addEventListener('click', closeMusicPicker);
 document.getElementById('musicRegisterLink').addEventListener('click', (e) => {
   e.preventDefault(); closeMusicPicker(); show('tracks');
@@ -2066,14 +2114,18 @@ document.getElementById('musicSearch').addEventListener('input', () => {
 });
 document.getElementById('musicGenre').addEventListener('change', loadLibrary);
 function trackRowHtml(tr, withAttach) {
-  const art = tr.artwork_url ? `<img src="${esc(tr.artwork_url)}" alt="" loading="lazy">` : '';
+  const isVideo = tr.media_kind === 'video';
+  const art = !isVideo && tr.artwork_url ? `<img src="${esc(tr.artwork_url)}" alt="" loading="lazy">` : '';
   const celeb = tr.owner_is_celebrity ? ' ' + celebBadge({ is_celebrity: true }) : '';
+  const player = isVideo
+    ? `<video controls playsinline preload="none" ${tr.artwork_url ? `poster="${esc(tr.artwork_url)}"` : ''} src="/api/tracks/${tr.id}/stream"></video>`
+    : `<audio controls preload="none" src="/api/tracks/${tr.id}/stream"></audio>`;
   return `<div class="trow">${art}<div class="minfo">
     <div><span class="libbadge">${t('loop_library')}</span> <span class="catbadge">${catLabel(tr.category)}</span>
     ${tr.genre ? `<span class="tstatus">${esc(tr.genre)}</span>` : ''}</div>
     <div class="mtitle" style="font-weight:700">${esc(tr.title)}</div>
     <div class="muted"><span class="pname" data-user="${esc(tr.owner_username)}" style="cursor:pointer">${esc(tr.artist)}</span>${celeb}</div>
-    <audio controls preload="none" src="/api/tracks/${tr.id}/stream"></audio>
+    ${player}
     ${withAttach ? `<div style="margin-top:.35rem"><button class="btn" data-attach-track="${tr.id}">${t('attach_track')}</button></div>` : ''}
   </div></div>`;
 }
@@ -2083,6 +2135,7 @@ async function loadLibrary() {
   const genreSel = document.getElementById('musicGenre');
   const genre = genreSel.value;
   const params = new URLSearchParams();
+  params.set('program', musicProg);
   if (q) params.set('q', q);
   if (genre) params.set('genre', genre);
   if (musicCat) params.set('category', musicCat);
@@ -2106,13 +2159,47 @@ async function loadLibrary() {
 
 /* ------------------------- track registration --------------------------- */
 let trkAudio = null;    // { mime, data, name }
+let trkVideo = null;    // { mime, data, name } — a work has one file: audio XOR video
 let trkArtwork = null;  // { mime, data, url }
+let trkProgram = 'artist';  // 'artist' | 'creator' — the two listing programs
+function programLabel(p) {
+  return p === 'creator' ? t('program_creator_short') : t('program_artist_short');
+}
+/* Switching programs swaps the guidance text, the category choices and
+   the file pickers: the artist program takes audio works only, the
+   creator program takes video works (and audio too). */
+function switchTrkProgram(p) {
+  trkProgram = p === 'creator' ? 'creator' : 'artist';
+  document.querySelectorAll('#trkProgramTabs button').forEach(b =>
+    b.classList.toggle('active', b.dataset.tprog === trkProgram));
+  const desc = document.getElementById('trkProgramDesc');
+  desc.dataset.i18n = trkProgram === 'creator' ? 'program_creator_desc' : 'program_artist_desc';
+  desc.textContent = t(desc.dataset.i18n);
+  const isCreator = trkProgram === 'creator';
+  document.getElementById('trkVideoLabel').classList.toggle('hidden', !isCreator);
+  const cat = document.getElementById('trkCategory');
+  document.getElementById('trkCategoryVideo').hidden = !isCreator;
+  if (!isCreator) {
+    trkVideo = null;
+    if (cat.value === 'video') cat.value = 'music';
+  } else if (cat.value === 'music' && !trkAudio && !trkVideo) {
+    cat.value = 'video';
+  }
+  renderTrkChips();
+}
+document.querySelectorAll('#trkProgramTabs button').forEach(b =>
+  b.addEventListener('click', () => switchTrkProgram(b.dataset.tprog)));
 function renderTrkChips() {
   const chip = document.getElementById('trkAudioChip');
   chip.innerHTML = trkAudio
     ? `<span class="achip">🎵 <span class="aname">${esc(trkAudio.name)}</span><button type="button" data-arm="1">✕</button></span>` : '';
   const rm = chip.querySelector('[data-arm]');
   if (rm) rm.addEventListener('click', () => { trkAudio = null; renderTrkChips(); });
+  const vchip = document.getElementById('trkVideoChip');
+  vchip.innerHTML = trkVideo
+    ? `<span class="achip">🎬 <span class="aname">${esc(trkVideo.name)}</span><button type="button" data-vrm="1">✕</button></span>` : '';
+  const rmv = vchip.querySelector('[data-vrm]');
+  if (rmv) rmv.addEventListener('click', () => { trkVideo = null; renderTrkChips(); });
   const th = document.getElementById('trkArtThumb');
   th.innerHTML = trkArtwork
     ? `<span class="thumb"><img src="${trkArtwork.url}" alt=""><button type="button" data-arm="1">✕</button></span>` : '';
@@ -2132,6 +2219,26 @@ document.getElementById('trkAudio').addEventListener('change', (e) => {
   reader.onload = () => {
     const dataUrl = String(reader.result);
     trkAudio = { mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), name: f.name };
+    trkVideo = null;
+    const cat = document.getElementById('trkCategory');
+    if (cat.value === 'video') cat.value = 'music';
+    renderTrkChips();
+  };
+  reader.readAsDataURL(f);
+});
+document.getElementById('trkVideo').addEventListener('change', (e) => {
+  const err = document.getElementById('trkErr'); err.textContent = '';
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!ATTACH_VIDEO_TYPES.includes(f.type)) { err.textContent = t('video_type'); return; }
+  if (f.size > 50 * 1024 * 1024) { err.textContent = t('track_video_too_big'); return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result);
+    trkVideo = { mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), name: f.name };
+    trkAudio = null;
+    document.getElementById('trkCategory').value = 'video';
     renderTrkChips();
   };
   reader.readAsDataURL(f);
@@ -2157,7 +2264,7 @@ document.getElementById('trkSubmit').addEventListener('click', async () => {
   if (!me) return openAuth('login');
   const title = document.getElementById('trkTitle').value.trim();
   const artist = document.getElementById('trkArtist').value.trim();
-  if (!title || !artist || !trkAudio) { err.textContent = t('track_required'); return; }
+  if (!title || !artist || (!trkAudio && !trkVideo)) { err.textContent = t('track_required'); return; }
   if (!document.getElementById('trkConsent').checked) { err.textContent = t('consent_required'); return; }
   const btn = document.getElementById('trkSubmit');
   btn.disabled = true;
@@ -2166,14 +2273,17 @@ document.getElementById('trkSubmit').addEventListener('click', async () => {
       title, artist,
       genre: document.getElementById('trkGenre').value.trim() || undefined,
       category: document.getElementById('trkCategory').value,
+      program: trkProgram,
       consent: true,
-      audio: { mime: trkAudio.mime, data: trkAudio.data },
+      audio: trkAudio ? { mime: trkAudio.mime, data: trkAudio.data } : undefined,
+      video: trkVideo ? { mime: trkVideo.mime, data: trkVideo.data } : undefined,
       artwork: trkArtwork ? { mime: trkArtwork.mime, data: trkArtwork.data } : undefined,
     });
     document.getElementById('trkTitle').value = '';
     document.getElementById('trkGenre').value = '';
     document.getElementById('trkConsent').checked = false;
     trkAudio = null;
+    trkVideo = null;
     if (trkArtwork) URL.revokeObjectURL(trkArtwork.url);
     trkArtwork = null;
     renderTrkChips();
@@ -2188,7 +2298,7 @@ function myTrackRowHtml(tr, fee) {
   const delBtn = tr.status !== 'deleted'
     ? `<button class="btn sub" data-del-track="${tr.id}">${t('delete')}</button>` : '';
   return `<div class="trow">${art}<div class="minfo">
-    <div><span class="catbadge">${catLabel(tr.category)}</span>
+    <div><span class="catbadge">${programLabel(tr.program)}</span> <span class="catbadge">${catLabel(tr.category)}</span>
     <span class="tstatus">${t('status_label')}: ${t('status_' + tr.status)}</span>
     ${tr.genre ? `<span class="tstatus">${esc(tr.genre)}</span>` : ''}</div>
     <div style="font-weight:700">${esc(tr.title)}</div>
@@ -2241,7 +2351,7 @@ async function loadTracksView() {
             <button class="btn sub" data-apply-status="${tr.id}">${t('apply')}</button>`;
         return `<div class="trow">${art}<div class="minfo">
           <div style="font-weight:700">${esc(tr.title)}</div>
-          <div class="muted">${esc(tr.artist)} (@${esc(tr.owner_username)})${celeb} ・ ${catLabel(tr.category)}${tr.genre ? ' ・ ' + esc(tr.genre) : ''}</div>
+          <div class="muted">${esc(tr.artist)} (@${esc(tr.owner_username)})${celeb} ・ ${programLabel(tr.program)} ・ ${catLabel(tr.category)}${tr.genre ? ' ・ ' + esc(tr.genre) : ''}</div>
           <div class="row" style="margin-top:.35rem">${ctl}</div>
         </div></div>`;
       }).join('') : `<span class="muted">${t('no_tracks')}</span>`;
