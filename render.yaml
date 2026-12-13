@@ -20,6 +20,15 @@ services:
         generateValue: true
       - key: SEED_PASSWORD
         sync: false
+      # SHA-256 signing-certificate fingerprint of the Android app
+      # (from Play Console, after the app is created there). Powers
+      # /.well-known/assetlinks.json for the Trusted Web Activity.
+      - key: ASSETLINKS_SHA256
+        sync: false
+      # Android application id of the TWA wrapper (Bubblewrap default
+      # for this project). Only used inside assetlinks.json.
+      - key: ANDROID_PACKAGE_NAME
+        value: com.loopsns.app
 databases:
   - name: loop-db
     plan: basic
