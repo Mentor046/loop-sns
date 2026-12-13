@@ -101,6 +101,14 @@
   .thumb img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
   .thumb button{position:absolute;top:-6px;right:-6px;background:#c0392b;color:#fff;border:none;border-radius:999px;width:20px;height:20px;cursor:pointer;line-height:1}
   .paudio{width:100%;margin:.45rem 0}
+  .emoji-panel{border:1px solid var(--line);border-radius:12px;padding:.5rem;margin-top:.5rem;background:#fff}
+  .emoji-tabs{display:flex;gap:.3rem;overflow-x:auto;padding-bottom:.45rem;-webkit-overflow-scrolling:touch}
+  .emoji-tabs button{flex:none;display:inline-flex;align-items:center;gap:.25rem;border:1px solid var(--line);background:#fff;border-radius:999px;padding:.32rem .6rem;cursor:pointer;font-size:.8rem;color:#333;white-space:nowrap;min-height:36px}
+  .emoji-tabs button.active{background:var(--pink);border-color:var(--pink);color:#fff}
+  .emoji-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:2px;max-height:224px;overflow-y:auto}
+  .emoji-grid button{background:none;border:none;font-size:1.4rem;line-height:1.25;padding:.32rem 0;cursor:pointer;border-radius:8px;min-height:42px}
+  .emoji-grid button:hover,.emoji-grid button:active{background:#fdf0f6}
+  .emoji-empty{color:var(--muted);font-size:.85rem;padding:.6rem .2rem}
   .pvideo{width:100%;max-height:480px;background:#000;border-radius:10px;margin:.45rem 0}
   .vchip{display:inline-flex;align-items:center;gap:.5rem;margin-top:.5rem}
   /* TikTok-style vertical video feed */
@@ -200,7 +208,9 @@
           <input type="file" id="composeVideo" accept="video/*" class="hidden">
           <button type="button" class="btn sub" data-music-open="compose">🎵 <span data-i18n="add_music">音楽を追加</span></button>
           <input type="file" id="composeAudio" accept="audio/*" class="hidden">
+          <button type="button" class="btn sub" data-emoji-btn="composeBody">😊 <span data-i18n="emoji_btn">絵文字</span></button>
         </div>
+        <div class="emoji-panel hidden" data-emoji-panel="composeBody"></div>
         <div class="thumbs" id="composeThumbs"></div>
         <div id="composeVideoChip"></div>
         <div id="composeAudioChip"></div>
@@ -240,7 +250,9 @@
           <input type="file" id="boothVideo" accept="video/*" class="hidden">
           <button type="button" class="btn sub" data-music-open="booth">🎵 <span data-i18n="add_music">音楽を追加</span></button>
           <input type="file" id="boothAudio" accept="audio/*" class="hidden">
+          <button type="button" class="btn sub" data-emoji-btn="boothBody">😊 <span data-i18n="emoji_btn">絵文字</span></button>
         </div>
+        <div class="emoji-panel hidden" data-emoji-panel="boothBody"></div>
         <div class="thumbs" id="boothThumbs"></div>
         <div id="boothVideoChip"></div>
         <div id="boothAudioChip"></div>
@@ -273,7 +285,9 @@
           <input type="file" id="spVideo" accept="video/*" class="hidden">
           <button type="button" class="btn sub" data-music-open="sp">🎵 <span data-i18n="add_music">音楽を追加</span></button>
           <input type="file" id="spAudio" accept="audio/*" class="hidden">
+          <button type="button" class="btn sub" data-emoji-btn="spBody">😊 <span data-i18n="emoji_btn">絵文字</span></button>
         </div>
+        <div class="emoji-panel hidden" data-emoji-panel="spBody"></div>
         <div class="thumbs" id="spThumbs"></div>
         <div id="spVideoChip"></div>
         <div id="spAudioChip"></div>
@@ -322,7 +336,10 @@
         <h3 data-i18n="replies">返信</h3>
         <div id="replyList"></div>
         <textarea id="replyBody" data-i18n-ph="reply_ph" placeholder="返信を書く"></textarea>
-        <div class="row" style="margin-top:.5rem"><div class="spacer"></div>
+        <div class="emoji-panel hidden" data-emoji-panel="replyBody"></div>
+        <div class="row" style="margin-top:.5rem">
+        <button type="button" class="btn sub" data-emoji-btn="replyBody">😊 <span data-i18n="emoji_btn">絵文字</span></button>
+        <div class="spacer"></div>
         <button class="btn" id="replyBtn" data-i18n="reply_btn">返信する</button></div>
         <div class="err" id="replyErr"></div>
       </div>
@@ -535,7 +552,7 @@
 
 <!-- CALL BAR -->
 <div id="callBar">
-  <span id="callStatus"></span><span id="callTimer">00:00</span>
+  <span id="callStatus"></span><span id="callTimer">00:00</span><span id="callRemain"></span>
   <button id="callEnd" data-i18n="end_call">終了</button>
   <span class="note" data-i18n="call_note">無料の音声通話です。ネットワーク環境によっては繋がらない場合があります。</span>
 </div>
@@ -638,6 +655,9 @@ const I18N = {
     no_tracks:'登録されたコンテンツはまだありません', consent_required:'権利の許諾に同意してください',
     track_required:'タイトル・名義・音声ファイルが必要です', apply:'変更',
     audio_too_big:'音楽は10MBまでです', audio_type:'対応形式は mp3 / m4a / wav / ogg です',
+    emoji_btn:'絵文字', emoji_recent:'よく使う', emoji_faces:'顔・感情', emoji_hearts:'ハート・記号',
+    emoji_animals:'動物・自然', emoji_food:'食べ物', emoji_activity:'活動・スポーツ',
+    emoji_travel:'旅行・場所', emoji_objects:'物・仕事', emoji_flags:'旗・その他',
     add_poll:'投票を追加', add_option:'選択肢を追加', poll_option_ph:'選択肢',
     schedule_label:'予約投稿（任意）', scheduled:'予約中', votes_unit:'票',
     img_too_big:'画像は1枚5MBまでです', img_type:'対応形式は jpeg / png / gif / webp です',
@@ -649,7 +669,10 @@ const I18N = {
     call:'通話', calling:'発信中…', in_call:'通話中', incoming:'着信中', answer:'応答', decline:'拒否',
     end_call:'終了', offline:'オフライン', call_unavailable:'相手がオフラインのため繋がりません',
     call_rejected:'相手が通話を拒否しました', call_ended:'通話が終了しました',
-    call_note:'無料の音声通話です。ネットワーク環境によっては繋がらない場合があります。',
+    call_friends_only:'通話は友達同士（相互フォロー）で使えます',
+    call_time_up:'10分になりました。通話を終了します',
+    call_remaining:'残り', call_last_minute:'残り約1分',
+    call_note:'友達同士（相互フォロー）で使える無料の音声通話です（1回最大10分）。ネットワーク環境によっては繋がらない場合があります。',
     free_current:'無料プラン（現在のプラン）', mic_error:'マイクの許可が必要です',
     compose_ph:'自由に書き込む', link_ph:'商品リンク（https://…）',
     price_ph:'価格（例 ¥1,000）', pr_label:'広告・PR投稿', post_btn:'投稿する',
@@ -702,6 +725,9 @@ const I18N = {
     no_tracks:'No content registered yet', consent_required:'Please agree to the rights licence',
     track_required:'Title, credit and an audio file are required', apply:'Apply',
     audio_too_big:'Music must be at most 10MB', audio_type:'Supported formats: mp3 / m4a / wav / ogg',
+    emoji_btn:'Emoji', emoji_recent:'Recent', emoji_faces:'Faces & feelings', emoji_hearts:'Hearts & symbols',
+    emoji_animals:'Animals & nature', emoji_food:'Food', emoji_activity:'Activities & sports',
+    emoji_travel:'Travel & places', emoji_objects:'Objects & work', emoji_flags:'Flags & more',
     add_poll:'Add a poll', add_option:'Add an option', poll_option_ph:'Option',
     schedule_label:'Schedule this post (optional)', scheduled:'Scheduled', votes_unit:'votes',
     img_too_big:'Each image must be at most 5MB', img_type:'Supported formats: jpeg / png / gif / webp',
@@ -713,7 +739,10 @@ const I18N = {
     call:'Call', calling:'Calling…', in_call:'In call', incoming:'Incoming call', answer:'Answer', decline:'Decline',
     end_call:'End', offline:'Offline', call_unavailable:'That user is offline',
     call_rejected:'The other person declined the call', call_ended:'Call ended',
-    call_note:'Free voice call. Some network environments may not connect.',
+    call_friends_only:'Calls are for friends (mutual follows) only',
+    call_time_up:'10 minutes reached. The call has ended.',
+    call_remaining:'Left', call_last_minute:'About 1 minute left',
+    call_note:'Free voice calls between friends (mutual follows), up to 10 minutes per call. Some network environments may not connect.',
     free_current:'Free plan (current plan)', mic_error:'Microphone permission is required',
     compose_ph:'Write freely', link_ph:'Product link (https://…)',
     price_ph:'Price (e.g. ¥1,000)', pr_label:'Ad / PR post', post_btn:'Post',
@@ -1388,10 +1417,13 @@ function userCardHtml(u) {
     <div class="row" style="margin-top:.35rem">
       <span class="muted">${u.follower_count ?? 0} ${t('followers')}</span>
       <div class="spacer"></div>
-      ${canCall ? `<button class="btn sub" data-call="${u.id}" ${onlineSet.has(u.id) ? '' : 'disabled'}>📞 ${t('call')}</button>` : ''}
+      ${canCall ? (u.is_friend
+        ? `<button class="btn sub" data-call="${u.id}" ${onlineSet.has(u.id) ? '' : 'disabled'}>📞 ${t('call')}</button>`
+        : `<button class="btn sub" data-call-locked="${u.id}" title="${t('call_friends_only')}">📞 ${t('call')}</button>`) : ''}
       ${me && u.id !== me.id ? `<button class="btn ${u.is_following ? 'sub' : ''}" data-follow="${u.id}">${u.is_following ? t('following') : t('follow')}</button>` : ''}
     </div>
-    ${canCall && !onlineSet.has(u.id) ? `<div class="muted">${t('offline')}</div>` : ''}
+    ${canCall && u.is_friend && !onlineSet.has(u.id) ? `<div class="muted">${t('offline')}</div>` : ''}
+    ${canCall && !u.is_friend ? `<div class="muted">${t('call_friends_only')}</div>` : ''}
   </div>`;
 }
 function bindUserCards(container) {
@@ -1407,6 +1439,9 @@ function bindUserCards(container) {
     const card = btn.closest('[data-uid]');
     const nameEl = card ? card.querySelector('.pname') : null;
     startCall(Number(btn.dataset.call), nameEl ? nameEl.textContent : '');
+  }));
+  container.querySelectorAll('[data-call-locked]').forEach(btn => btn.addEventListener('click', () => {
+    alert(t('call_friends_only'));
   }));
 }
 let recoCelebOnly = false;
@@ -1539,8 +1574,11 @@ async function openProfile(username) {
         </div>`
       : me ? `<div class="row">
           <button class="btn ${user.is_following ? 'sub' : ''}" id="followBtn">${user.is_following ? t('following') : t('follow')}</button>
-          <button class="btn sub" id="callBtn" ${onlineSet.has(user.id) ? '' : 'disabled'}>📞 ${t('call')}</button>
-          ${onlineSet.has(user.id) ? '' : `<span class="muted">${t('offline')}</span>`}
+          ${user.is_friend
+            ? `<button class="btn sub" id="callBtn" ${onlineSet.has(user.id) ? '' : 'disabled'}>📞 ${t('call')}</button>
+               ${onlineSet.has(user.id) ? '' : `<span class="muted">${t('offline')}</span>`}`
+            : `<button class="btn sub" id="callBtn" data-locked="1" title="${t('call_friends_only')}">📞 ${t('call')}</button>
+               <span class="muted">${t('call_friends_only')}</span>`}
         </div>` : ''}`;
     list.innerHTML = posts.length ? posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
     bindPosts(list);
@@ -1553,7 +1591,10 @@ async function openProfile(username) {
       fb.classList.toggle('sub', r.following);
     });
     const cb = document.getElementById('callBtn');
-    if (cb) cb.addEventListener('click', () => startCall(user.id, user.display_name));
+    if (cb) cb.addEventListener('click', () => {
+      if (cb.dataset.locked) { alert(t('call_friends_only')); return; }
+      startCall(user.id, user.display_name);
+    });
     const eb = document.getElementById('editProfileBtn');
     let epSet = null;
     if (eb) eb.addEventListener('click', () => {
@@ -2107,10 +2148,12 @@ async function loadTracksView() {
 }
 
 /* ------------------------------ voice calls ------------------------------ */
-/* Free 1-to-1 voice calls over WebRTC (audio only). The server relays
-   signaling only; media is peer-to-peer via a public STUN server.
-   There is no TURN server, so strict NATs may fail to connect —
-   the call UI carries that note. */
+/* Free 1-to-1 voice calls over WebRTC (audio only), between friends
+   (mutual follows) only, capped at 10 minutes per call. The server
+   relays signaling only and enforces both rules (it refuses offers
+   between non-friends and sends a time-limit call-end); media is
+   peer-to-peer via a public STUN server. There is no TURN server,
+   so strict NATs may fail to connect — the call UI carries that note. */
 let ws = null;
 let onlineSet = new Set();
 let pc = null;               // RTCPeerConnection while a call is active
@@ -2121,6 +2164,8 @@ let pendingOffer = null;     // SDP offer waiting for the user to answer
 let pendingIce = [];         // ICE candidates received before remote desc
 let callTimerInt = null;
 let callStartedAt = 0;
+const CALL_LIMIT_SEC_DEFAULT = 600; // 10 minutes per call
+let callLimitSec = CALL_LIMIT_SEC_DEFAULT; // server may override per call
 
 function connectWs() {
   if (!token || ws) return;
@@ -2158,11 +2203,13 @@ async function handleSignal(msg) {
     callPeerId = msg.from;
     pendingOffer = msg.offer;
     pendingIce = [];
+    if (msg.callLimitSec > 0) callLimitSec = msg.callLimitSec;
     document.getElementById('callFrom').textContent = (msg.fromName || msg.fromUsername || '') + ' (@' + (msg.fromUsername || '') + ')';
     document.getElementById('callModal').classList.add('open');
     return;
   }
   if (msg.type === 'call-answer' && callState === 'outgoing' && pc) {
+    if (msg.callLimitSec > 0) callLimitSec = msg.callLimitSec;
     await pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
     for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch (e) {} }
     pendingIce = [];
@@ -2178,8 +2225,10 @@ async function handleSignal(msg) {
   }
   if (msg.type === 'call-reject') { alert(t('call_rejected')); endCall(false); return; }
   if (msg.type === 'call-unavailable') { alert(t('call_unavailable')); endCall(false); return; }
+  if (msg.type === 'call-not-friends') { alert(t('call_friends_only')); endCall(false); return; }
   if (msg.type === 'call-end' || msg.type === 'call-cancel') {
     document.getElementById('callModal').classList.remove('open');
+    if (msg.type === 'call-end' && msg.reason === 'time-limit') alert(t('call_time_up'));
     endCall(false);
     return;
   }
@@ -2203,14 +2252,30 @@ function showCallBar(statusText) {
   document.getElementById('callStatus').textContent = statusText;
   document.getElementById('callBar').classList.add('open');
 }
+function fmtClock(s) {
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
 function startTimer() {
   callStartedAt = Date.now();
   const el = document.getElementById('callTimer');
+  const rem = document.getElementById('callRemain');
   el.textContent = '00:00';
+  if (rem) rem.textContent = '';
   clearInterval(callTimerInt);
   callTimerInt = setInterval(() => {
     const s = Math.floor((Date.now() - callStartedAt) / 1000);
-    el.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    el.textContent = fmtClock(s);
+    const left = callLimitSec - s;
+    if (left <= 0) {
+      // 10 minutes reached: notify the peer (with the reason, so both
+      // sides show the same notice) and hang up. The server enforces
+      // the same limit independently.
+      clearInterval(callTimerInt);
+      alert(t('call_time_up'));
+      endCall(true, 'time-limit');
+      return;
+    }
+    if (rem) rem.textContent = left <= 60 ? t('call_last_minute') : (t('call_remaining') + ' ' + fmtClock(left));
   }, 500);
 }
 function setCallConnected() {
@@ -2260,15 +2325,20 @@ function resetCallState() {
   if (localStream) { localStream.getTracks().forEach(tr => tr.stop()); localStream = null; }
   document.getElementById('remoteAudio').srcObject = null;
   document.getElementById('callBar').classList.remove('open');
+  const rem = document.getElementById('callRemain');
+  if (rem) rem.textContent = '';
   clearInterval(callTimerInt);
   callState = 'idle';
   callPeerId = null;
   pendingOffer = null;
   pendingIce = [];
+  callLimitSec = CALL_LIMIT_SEC_DEFAULT;
 }
-function endCall(notify) {
+function endCall(notify, reason) {
   if (notify && callPeerId) {
-    wsSendMsg({ type: callState === 'connected' ? 'call-end' : 'call-cancel', to: callPeerId });
+    const m = { type: callState === 'connected' ? 'call-end' : 'call-cancel', to: callPeerId };
+    if (reason) m.reason = reason;
+    wsSendMsg(m);
   }
   resetCallState();
 }
@@ -2278,6 +2348,102 @@ document.getElementById('callDecline').addEventListener('click', () => {
   document.getElementById('callModal').classList.remove('open');
   if (callPeerId) wsSendMsg({ type: 'call-reject', to: callPeerId });
   resetCallState();
+});
+
+/* ------------------------------ emoji picker ---------------------------- */
+/* Unicode emoji as plain text data only — no external libraries or images. */
+const EMOJI_CATS = [
+  { id:'recent',   icon:'🕘', label:'emoji_recent' },
+  { id:'faces',    icon:'😀', label:'emoji_faces' },
+  { id:'hearts',   icon:'❤️', label:'emoji_hearts' },
+  { id:'animals',  icon:'🐶', label:'emoji_animals' },
+  { id:'food',     icon:'🍔', label:'emoji_food' },
+  { id:'activity', icon:'⚽', label:'emoji_activity' },
+  { id:'travel',   icon:'✈️', label:'emoji_travel' },
+  { id:'objects',  icon:'💼', label:'emoji_objects' },
+  { id:'flags',    icon:'🏁', label:'emoji_flags' },
+];
+const EMOJI_DATA = {};
+[['faces', '😀 😁 😂 🤣 😃 😄 😅 😆 😉 😊 😋 😎 😍 😘 😗 😙 😚 🙂 🙃 😌 😴 🤤 😪 🥱 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 🙄 😬 🤥 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 😳 😱 😨 😰 😥 😓 😯 😦 😧 😮 😲 🤯 🥴 🥵 🥶 😇 🥰 🤩 🥸 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😷 🤒 🤕 🤢 🤮 🤧 😵'],
+ ['hearts', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ♥️ ⭐ 🌟 ✨ ⚡ 🔥 💥 💫 💦 💨 💤 💯 💢 💬 💭 🗯️ 🎵 🎶 🎼 ✔️ ✅ ❌ ❎ ⭕ 🚫 ⛔ 📛 ♨️ 💮 🉐 🉑 ㊙️ ㊗️ 🈴 🈵 🈹 🈲 ☀️ 🌙 ☁️ ⛄ 🌈 ☔ ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ 🔯 ☯️ ☮️ ✝️ ☪️ 🕉️ ✡️ ♻️ ⚜️ 🔱 ⁉️ ❗ ❓ ❔ ❕ ‼️ ➕ ➖ ✖️ ➗ 🟰 ♾️'],
+ ['animals', '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐣 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🦟 🕷️ 🦂 🐢 🐍 🦎 🐙 🦑 🦐 🦞 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦛 🦏 🐪 🦒 🐃 🐄 🐎 🐖 🐏 🐑 🐐 🦌 🐕 🐩 🐈 🐓 🦃 🕊️ 🦚 🦩 🐇 🌸 🌺 🌻 🌹 🌷 🌼 🌾 🍀 🍁 🍂 🍃 🌱 🌲 🌳 🌴 🌵 🌿 ☘️ 🍄 🌰 🌊'],
+ ['food', '🍎 🍐 🍊 🍋 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🥦 🥬 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🧀 🥚 🍳 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🥙 🌮 🌯 🥗 🥘 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍘 🍥 🍢 🍡 🍧 🍨 🍦 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🥜 🍯 🥛 ☕ 🍵 🥤 🧋 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾 🧃 🍶'],
+ ['activity', '⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🎱 🏓 🏸 🏒 🥍 🏏 ⛳ 🎣 🥊 🥋 🎽 🛹 🛷 ⛸️ 🎿 ⛷️ 🏂 🏋️ 🤸 🤼 🏊 🚣 🧗 🚵 🚴 🏇 🏆 🥇 🥈 🥉 🏅 🎖️ 🎫 🎪 🤹 🎭 🎨 🎬 🎤 🎧 🎹 🥁 🎷 🎺 🎸 🎻 🎲 🎯 🎳 🎮 🎰 🧩 ♟️ 🪁 🥌 🛼 🤿 🪂 🪃'],
+ ['travel', '🚗 🚕 🚙 🚌 🚎 🚓 🚑 🚒 🚐 🚚 🚛 🚜 🚲 🛵 🏍️ 🚨 🚔 🚍 🚘 🚖 🚃 🚋 🚞 🚄 🚅 🚈 🚂 🚆 🚇 🚊 ✈️ 🛫 🛬 💺 🚀 🛸 🚁 🛶 ⛵ 🚤 🛳️ 🚢 ⚓ ⛽ 🚦 🚥 🗺️ 🗿 🗽 🗼 🏰 🏯 🎡 🎢 🎠 🏖️ 🏝️ 🌋 ⛰️ 🏔️ 🏕️ 🏠 🏡 🏢 🏬 🏣 🏥 🏦 🏨 🏪 🏫 🌃 🌆 🏙️ 🌉 🌅 🌄 🎇 🎆 🛤️ 🛣️ 🗾 🏞️'],
+ ['objects', '⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⌛ 🔋 🔌 💡 🔦 🕯️ 💸 💵 💴 💶 💰 💳 💎 ⚖️ 🧰 🔧 🔨 🛠️ ⛏️ 🔩 ⚙️ 🧲 🔑 🗝️ 🚪 🪑 🛋️ 🛏️ 🧸 🖼️ 🛍️ 🛒 🎁 🎈 🎊 🎉 🎎 🏮 🧧 ✉️ 📩 📨 📧 💌 📥 📤 📦 📝 ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ ✂️ 📌 📍 🧷 🧵 🪡 🧶 📚 📖 📓 📒 📃 📄 📰 🗞️ 📅 📆 🗓️ 📇 📈 📉 📊 📋 🔍 🔎 🔬 🔭 📡 💉 💊 🩺 🌡️ 🧹 🧺 🧻 🚿 🛁 🧼 🪥 🪒'],
+ ['flags', '🏁 🚩 🎌 🏴 🏳️ 🏴‍☠️ 🏳️‍🌈 🇯🇵 🇺🇸 🇬🇧 🇫🇷 🇩🇪 🇮🇹 🇪🇸 🇰🇷 🇨🇳 🇮🇳 🇧🇷 🇨🇦 🇦🇺 🇷🇺 🇹🇼 🇭🇰 🇸🇬 🇹🇭 🇻🇳 🇵🇭 🇮🇩 🇲🇾 👋 🤚 🖐️ ✋ 🖖 👌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 👊 ✊ 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💪 🦾 🦵 🦶 👂 👃 👀 👁️ 🧠 🦷 🦴 👶 👧 👦 👩 👨 👴 👵 🧑'],
+].forEach(([k, s]) => { EMOJI_DATA[k] = [...new Set(s.split(/\s+/).filter(Boolean))]; });
+const EMOJI_DEFAULT_RECENT = ['😊','❤️','👍','🔥','✨','🙏','🎉','💯','😂','🥰','😍','🙌','🌸','🍀','⭐','💪'];
+function emojiRecents() {
+  try {
+    const a = JSON.parse(localStorage.getItem('loop_emoji_recent') || '[]');
+    if (Array.isArray(a)) return a.filter(x => typeof x === 'string' && x).slice(0, 16);
+  } catch (e) { /* ignore */ }
+  return [];
+}
+function pushEmojiRecent(e) {
+  const a = [e, ...emojiRecents().filter(x => x !== e)].slice(0, 16);
+  try { localStorage.setItem('loop_emoji_recent', JSON.stringify(a)); } catch (err) { /* ignore */ }
+}
+function insertEmoji(ta, e) {
+  const start = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
+  const end = ta.selectionEnd == null ? ta.value.length : ta.selectionEnd;
+  ta.value = ta.value.slice(0, start) + e + ta.value.slice(end);
+  const pos = start + e.length;
+  ta.focus();
+  try { ta.setSelectionRange(pos, pos); } catch (err) { /* ignore */ }
+  /* Fire the existing 'input' listeners so the char counters stay in sync. */
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  pushEmojiRecent(e);
+}
+const EMOJI_UI = {};
+function buildEmojiPanel(taId) {
+  const ta = document.getElementById(taId);
+  const panel = document.querySelector(`[data-emoji-panel="${taId}"]`);
+  if (!ta || !panel) return;
+  const ui = { ta, panel, cat: 'recent' };
+  panel.innerHTML = '<div class="emoji-tabs"></div><div class="emoji-grid"></div>';
+  const tabsEl = panel.querySelector('.emoji-tabs');
+  const gridEl = panel.querySelector('.emoji-grid');
+  tabsEl.innerHTML = EMOJI_CATS.map(c =>
+    `<button type="button" data-ecat="${c.id}">${c.icon} <span data-i18n="${c.label}">${t(c.label)}</span></button>`).join('');
+  tabsEl.querySelectorAll('[data-ecat]').forEach(b => b.addEventListener('click', () => {
+    ui.cat = b.dataset.ecat; ui.render();
+  }));
+  gridEl.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-e]');
+    if (!b) return;
+    insertEmoji(ta, b.dataset.e);
+    if (ui.cat === 'recent') ui.render();
+  });
+  ui.render = () => {
+    tabsEl.querySelectorAll('[data-ecat]').forEach(b => b.classList.toggle('active', b.dataset.ecat === ui.cat));
+    const recents = emojiRecents();
+    const list = ui.cat === 'recent'
+      ? (recents.length ? recents : EMOJI_DEFAULT_RECENT)
+      : (EMOJI_DATA[ui.cat] || []);
+    gridEl.innerHTML = list.map(e => `<button type="button" data-e="${e}" title="${e}">${e}</button>`).join('');
+  };
+  ui.render();
+  EMOJI_UI[taId] = ui;
+}
+['composeBody', 'boothBody', 'spBody', 'replyBody'].forEach(buildEmojiPanel);
+function closeEmojiPanels(except) {
+  document.querySelectorAll('[data-emoji-panel]').forEach(p => { if (p !== except) p.classList.add('hidden'); });
+}
+document.querySelectorAll('[data-emoji-btn]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const ui = EMOJI_UI[btn.dataset.emojiBtn];
+    if (!ui) return;
+    const willOpen = ui.panel.classList.contains('hidden');
+    closeEmojiPanels(ui.panel);
+    ui.panel.classList.toggle('hidden', !willOpen);
+    if (willOpen) ui.render();
+  });
+});
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-emoji-panel]') || ev.target.closest('[data-emoji-btn]')) return;
+  closeEmojiPanels(null);
 });
 
 /* --------------------------------- misc --------------------------------- */
