@@ -23,12 +23,13 @@ const POST_LIMIT = 500;        // characters for free accounts
 const POST_LIMIT_PAID = 2000;  // long-post allowance shown on the plans page (stub)
 
 app.disable('x-powered-by');
-// The composers upload attachments as base64 JSON (up to 4 images of 5MB
-// plus one 10MB music file is roughly 40MB encoded), so creating a post
-// needs a much larger body limit than the rest of the API. This parser
-// runs first for POST /api/posts only; body-parser marks the request as
-// parsed, so the small global parser below then skips those requests.
-app.post('/api/posts', express.json({ limit: '48mb' }));
+// The composers upload attachments as base64 JSON (a 50MB video is
+// roughly 67MB encoded, plus a 10MB music file at roughly 13MB), so
+// creating a post needs a much larger body limit than the rest of the
+// API. This parser runs first for POST /api/posts only; body-parser
+// marks the request as parsed, so the small global parser below then
+// skips those requests.
+app.post('/api/posts', express.json({ limit: '96mb' }));
 // Track registration carries one audio file of up to 20MB plus an
 // optional artwork image, base64-encoded (~34MB worst case).
 app.post('/api/tracks', express.json({ limit: '40mb' }));
@@ -366,6 +367,53 @@ function validateAudio(input, maxBytes = AUDIO_MAX_BYTES) {
   return { item: { mime: AUDIO_KIND_MIME[kind], data: buf } };
 }
 
+/* Video attachments (all boards): one file per post, at most 50MB,
+   mp4 / webm / mov. A video excludes images on the same post (the two
+   are alternatives); it may be combined with one music file. As with
+   audio, the declared type is mapped to a format kind and the canonical
+   mime of that kind is stored. mp4 and mov share the ISO-BMFF container
+   and are told apart by the ftyp brand ('qt' = QuickTime / mov). */
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+const VIDEO_MIME_KIND = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+};
+const VIDEO_KIND_MIME = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
+
+function sniffVideoKind(buf) {
+  // WebM / Matroska: EBML header 1A 45 DF A3.
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'webm';
+  // ISO-BMFF (mp4 / mov): a size, then 'ftyp' at offset 4, then a brand.
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii');
+    if (brand.startsWith('qt')) return 'mov';
+    return 'mp4';
+  }
+  return null;
+}
+
+/* Returns { item: {mime, data(Buffer)} | null } or { error } for the
+   single optional video file of a post. */
+function validateVideo(input) {
+  if (input === undefined || input === null) return { item: null };
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    return { error: 'video must be a single file' };
+  }
+  const kind = VIDEO_MIME_KIND[input.mime];
+  if (!kind || typeof input.data !== 'string') {
+    return { error: 'video must be mp4, webm or mov' };
+  }
+  const buf = Buffer.from(input.data, 'base64');
+  if (!buf.length || buf.length > VIDEO_MAX_BYTES) {
+    return { error: 'video must be at most 50MB' };
+  }
+  if (sniffVideoKind(buf) !== kind) {
+    return { error: 'video data does not match its declared type' };
+  }
+  return { item: { mime: VIDEO_KIND_MIME[kind], data: buf } };
+}
+
 /* Sends a buffer with single-range support so audio players can seek.
    Shared by post media and catalog track streaming. */
 function sendBufferWithRange(req, res, buf, mime) {
@@ -435,7 +483,7 @@ async function validateLibraryMusic(input) {
 }
 
 app.post('/api/posts', authRequired, async (req, res) => {
-  const { body, linkUrl, priceText, isPr, parentId, board, media, audio, poll, publishAt, music } = req.body || {};
+  const { body, linkUrl, priceText, isPr, parentId, board, media, audio, video, poll, publishAt, music } = req.body || {};
   const text = String(body || '').trim();
   if (text.length > POST_LIMIT_PAID) {
     return res.status(400).json({ error: `post is too long (max ${POST_LIMIT_PAID} chars)` });
@@ -461,11 +509,13 @@ app.post('/api/posts', authRequired, async (req, res) => {
   }
 
   /* Attachments live on top-level posts only (replies never carry them):
-     images and one music file in every board. Polls and scheduling
-     remain special-booth only; fields a board does not support are
-     ignored. */
+     images, one music file and one video file in every board. A video
+     and images are alternatives on the same post (never both); a music
+     file may accompany either. Polls and scheduling remain special-booth
+     only; fields a board does not support are ignored. */
   let mediaItems = [];
   let audioItem = null;
+  let videoItem = null;
   let pollOptions = null;
   let publishAtTs = null;
   let musicLib = null;
@@ -476,6 +526,12 @@ app.post('/api/posts', authRequired, async (req, res) => {
     const av = validateAudio(audio);
     if (av.error) return res.status(400).json({ error: av.error });
     audioItem = av.item;
+    const vv = validateVideo(video);
+    if (vv.error) return res.status(400).json({ error: vv.error });
+    videoItem = vv.item;
+    if (videoItem && mediaItems.length) {
+      return res.status(400).json({ error: 'a post cannot carry both a video and images' });
+    }
     if (music !== undefined && music !== null) {
       const lv = await validateLibraryMusic(music);
       if (lv.error) return res.status(400).json({ error: lv.error });
@@ -498,7 +554,7 @@ app.post('/api/posts', authRequired, async (req, res) => {
       }
     }
   }
-  if (!text && !mediaItems.length && !audioItem && !pollOptions && !musicLib) {
+  if (!text && !mediaItems.length && !audioItem && !videoItem && !pollOptions && !musicLib) {
     return res.status(400).json({ error: 'post body required' });
   }
 
@@ -524,6 +580,12 @@ app.post('/api/posts', authRequired, async (req, res) => {
         [postId, req.user.id, audioItem.mime, audioItem.data]
       );
     }
+    if (videoItem) {
+      await client.query(
+        "INSERT INTO media (post_id, user_id, mime, kind, data) VALUES ($1, $2, $3, 'video', $4)",
+        [postId, req.user.id, videoItem.mime, videoItem.data]
+      );
+    }
     if (pollOptions) {
       await client.query(
         'INSERT INTO polls (post_id, options) VALUES ($1, $2)',
@@ -541,10 +603,10 @@ app.post('/api/posts', authRequired, async (req, res) => {
   }
 });
 
-/* Serves one attachment (image or music). Media of hidden posts is not
-   served, and media of a still-scheduled post is visible only to its
-   author. Single-range requests are honoured so the audio player can
-   seek. */
+/* Serves one attachment (image, music or video). Media of hidden posts
+   is not served, and media of a still-scheduled post is visible only to
+   its author. Single-range requests are honoured so the audio and video
+   players can seek. */
 app.get('/api/media/:id', authOptional, async (req, res) => {
   const meId = req.user ? req.user.id : 0;
   const { rows } = await pool.query(
@@ -684,6 +746,23 @@ app.get('/api/timeline/:kind', authOptional, async (req, res) => {
     return res.status(400).json({ error: 'unknown timeline' });
   }
   const { rows } = await pool.query(sql, params);
+  res.json({ posts: rows });
+});
+
+/* ------------------------------ video feed ------------------------------- */
+/* TikTok-style vertical feed: every public top-level post that carries a
+   video, across all boards, newest first. The scheduled-post visibility
+   rule is shared with the timelines, so a not-yet-published video post
+   appears here only for its author. */
+app.get('/api/videos', authOptional, async (req, res) => {
+  const meId = req.user ? req.user.id : 0;
+  const limit = Math.min(Number(req.query.limit) || 50, 100);
+  const { rows } = await pool.query(
+    postQuery(meId) + ` WHERE p.parent_id IS NULL AND NOT p.hidden AND ${visibleSql(meId)}
+      AND EXISTS (SELECT 1 FROM media m WHERE m.post_id = p.id AND m.kind = 'video')
+      ORDER BY p.created_at DESC LIMIT $1`,
+    [limit]
+  );
   res.json({ posts: rows });
 });
 
