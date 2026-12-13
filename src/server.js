@@ -43,6 +43,28 @@ app.use((req, res, next) => {
 });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
+/* --------------------- Digital Asset Links (for TWA) --------------------- */
+// Served for the Google Play / Trusted Web Activity integration. The
+// Android signing-certificate fingerprint only exists once the app is
+// signed in Play Console, so it is supplied by environment variable:
+//   ASSETLINKS_SHA256      e.g. "AB:CD:...:EF" (SHA-256 cert fingerprint)
+//   ANDROID_PACKAGE_NAME   defaults to "com.loopsns.app"
+// Until the fingerprint is configured this endpoint returns an empty
+// array, which is valid and simply means "no app is linked yet".
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  const fingerprint = (process.env.ASSETLINKS_SHA256 || '').trim();
+  res.type('application/json');
+  if (!fingerprint) return res.json([]);
+  return res.json([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: (process.env.ANDROID_PACKAGE_NAME || 'com.loopsns.app').trim(),
+      sha256_cert_fingerprints: [fingerprint],
+    },
+  }]);
+});
+
 /* ---------------------------------- auth --------------------------------- */
 
 function signToken(user) {
@@ -222,6 +244,32 @@ app.patch('/api/me', authRequired, async (req, res) => {
     ]
   );
   res.json({ user: rows[0] });
+});
+
+/* Account deletion (Google Play requirement; also linked from
+   /account-deletion.html). The user must re-enter their password.
+   Deletion is PHYSICAL, not a freeze: the users row is deleted and the
+   ON DELETE CASCADE foreign keys remove everything the account owns —
+   posts (with their media, likes, reposts, saves, polls and votes),
+   registered works (tracks) and their files, the business profile,
+   follows both ways, direct-chat messages sent and received, reports
+   the user filed and warnings issued to them. Posts by OTHER users
+   that attached one of the deleted works keep a music reference whose
+   track no longer exists; the timeline already renders those as
+   "currently unavailable". Nothing is retained that identifies the
+   person: no tombstone row, no anonymised shell account. */
+app.delete('/api/me', authRequired, authRateLimit, async (req, res) => {
+  const { password } = req.body || {};
+  if (!password) return res.status(400).json({ error: 'password required' });
+  const { rows } = await pool.query(
+    'SELECT password_hash FROM users WHERE id = $1',
+    [req.user.id]
+  );
+  if (!rows[0] || !(await bcrypt.compare(String(password), rows[0].password_hash))) {
+    return res.status(401).json({ error: 'invalid password' });
+  }
+  await pool.query('DELETE FROM users WHERE id = $1', [req.user.id]);
+  res.json({ ok: true, deleted: true });
 });
 
 /* --------------------------------- posts --------------------------------- */
