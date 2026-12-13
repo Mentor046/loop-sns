@@ -614,6 +614,32 @@ app.post('/api/users/:id/follow', authRequired, async (req, res) => {
   res.json({ following, followerCount: c[0].n });
 });
 
+/* Follower / following lists for the connections screen.
+   :id is the numeric user id whose connections are listed; is_following is
+   relative to the requester. Newest follows first. */
+function connectionsHandler(kind) {
+  return async (req, res) => {
+    const target = Number(req.params.id);
+    const meId = req.user ? req.user.id : 0;
+    const { rows: exists } = await pool.query('SELECT id FROM users WHERE id = $1', [target]);
+    if (!exists[0]) return res.status(404).json({ error: 'user not found' });
+    const join = kind === 'followers'
+      ? 'JOIN follows f ON f.follower_id = u.id WHERE f.followee_id = $1'
+      : 'JOIN follows f ON f.followee_id = u.id WHERE f.follower_id = $1';
+    const { rows } = await pool.query(
+      `SELECT u.id, u.username, u.display_name, u.bio, u.is_official, u.is_celebrity, u.interests,
+              (SELECT COUNT(*) FROM follows WHERE followee_id = u.id)::int AS follower_count,
+              EXISTS(SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id)::bool AS is_following
+       FROM users u ${join}
+       ORDER BY f.created_at DESC, u.id DESC LIMIT 100`,
+      [target, meId]
+    );
+    res.json({ users: rows });
+  };
+}
+app.get('/api/users/:id/followers', authOptional, connectionsHandler('followers'));
+app.get('/api/users/:id/following', authOptional, connectionsHandler('following'));
+
 /* ----------------------------- search & trends ---------------------------- */
 
 app.get('/api/search', authOptional, async (req, res) => {
