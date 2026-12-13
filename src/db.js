@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS users (
   lang          TEXT DEFAULT 'ja',
   is_official   BOOLEAN DEFAULT FALSE,
   is_admin      BOOLEAN DEFAULT FALSE,
+  -- Self-declared at signup: public figures (entertainers, athletes,
+  -- creators). Shown with a dedicated "著名人" badge, separate from the
+  -- official-account badge.
+  is_celebrity  BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Interest categories chosen at signup / profile edit (JSON array of
+  -- category names). Used for friend search recommendations.
+  interests     JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at    TIMESTAMPTZ DEFAULT now()
 );
 
@@ -39,6 +46,8 @@ CREATE TABLE IF NOT EXISTS posts (
   link_url   TEXT,
   price_text TEXT,
   is_pr      BOOLEAN DEFAULT FALSE,
+  -- 'home' = normal timelines, 'free' = the free booth (public board).
+  board      TEXT NOT NULL DEFAULT 'home' CHECK (board IN ('home','free')),
   parent_id  INTEGER REFERENCES posts(id) ON DELETE CASCADE,
   -- Moderation: a post may be hidden ONLY when it is illegal content.
   -- There is deliberately no column or code path for suspending accounts.
@@ -103,6 +112,14 @@ CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_parent ON posts (parent_id);
 CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows (followee_id);
+
+-- Migrations for databases created before the interests / free-booth
+-- features. Idempotent and safe to run on every boot: existing rows keep
+-- their data and simply gain the defaults.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS interests JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_celebrity BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS board TEXT NOT NULL DEFAULT 'home';
+CREATE INDEX IF NOT EXISTS idx_posts_board ON posts (board, created_at DESC);
 `;
 
 async function migrate() {
