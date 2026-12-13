@@ -98,6 +98,10 @@
   .thumb{position:relative;width:76px;height:76px}
   .thumb img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
   .thumb button{position:absolute;top:-6px;right:-6px;background:#c0392b;color:#fff;border:none;border-radius:999px;width:20px;height:20px;cursor:pointer;line-height:1}
+  .paudio{width:100%;margin:.45rem 0}
+  .achip{display:inline-flex;align-items:center;gap:.5rem;border:1px solid var(--line);border-radius:999px;padding:.35rem .7rem;background:#f9f9f4;font-size:.88rem;max-width:100%}
+  .achip .aname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .achip button{background:#c0392b;color:#fff;border:none;border-radius:999px;width:20px;height:20px;cursor:pointer;line-height:1;flex:none}
   .poll{border:1px solid var(--line);border-radius:10px;padding:.6rem .7rem;margin:.45rem 0}
   .poll .opt{position:relative;display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:.45rem .6rem;margin:.3rem 0;cursor:pointer;overflow:hidden;font:inherit}
   .poll .opt.static{cursor:default}
@@ -152,7 +156,16 @@
     <!-- HOME -->
     <div id="view-home">
       <div class="card" id="composeCard">
-        <textarea id="composeBody" maxlength="2000" data-i18n-ph="compose_ph" placeholder="いま何を売っていますか？ 何を探していますか？"></textarea>
+        <textarea id="composeBody" maxlength="2000" data-i18n-ph="compose_ph" placeholder="自由に書き込む"></textarea>
+        <div class="row" style="margin-top:.5rem">
+          <label class="btn sub" for="composeFiles" style="cursor:pointer">📷 <span data-i18n="add_images">画像を追加</span></label>
+          <input type="file" id="composeFiles" accept="image/*" multiple class="hidden">
+          <label class="btn sub" for="composeAudio" style="cursor:pointer">🎵 <span data-i18n="add_music">音楽を追加</span></label>
+          <input type="file" id="composeAudio" accept="audio/*" class="hidden">
+        </div>
+        <div class="thumbs" id="composeThumbs"></div>
+        <div id="composeAudioChip"></div>
+        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
         <div class="row" style="margin-top:.5rem">
           <input type="url" id="composeLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
           <input type="text" id="composePrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
@@ -179,8 +192,17 @@
     <div id="view-free" class="hidden">
       <div class="card">
         <h2 data-i18n="booth_title">フリーブース</h2>
-        <p class="muted" data-i18n="booth_sub">誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。利用は無料です。</p>
+        <p class="muted" data-i18n="booth_sub">誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。画像と音楽も付けられます。利用は無料です。</p>
         <textarea id="boothBody" maxlength="2000" data-i18n-ph="booth_ph" placeholder="ブースに書き込む"></textarea>
+        <div class="row" style="margin-top:.5rem">
+          <label class="btn sub" for="boothFiles" style="cursor:pointer">📷 <span data-i18n="add_images">画像を追加</span></label>
+          <input type="file" id="boothFiles" accept="image/*" multiple class="hidden">
+          <label class="btn sub" for="boothAudio" style="cursor:pointer">🎵 <span data-i18n="add_music">音楽を追加</span></label>
+          <input type="file" id="boothAudio" accept="audio/*" class="hidden">
+        </div>
+        <div class="thumbs" id="boothThumbs"></div>
+        <div id="boothAudioChip"></div>
+        <div class="muted" data-i18n="attach_note">画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）</div>
         <div class="row" style="margin-top:.5rem">
           <input type="url" id="boothLink" data-i18n-ph="link_ph" placeholder="商品リンク（https://…）" style="flex:2">
           <input type="text" id="boothPrice" data-i18n-ph="price_ph" placeholder="価格（例 ¥1,000）" style="flex:1">
@@ -442,11 +464,13 @@
 const I18N = {
   ja: { nav_home:'ホーム', nav_free:'フリーブース', nav_special:'専用ブース', nav_plaza:'ビジネス広場', nav_plans:'プレミアム',
     friend_search:'友達検索', profile:'プロフィール', legal:'法定ページ',
-    booth_title:'フリーブース', booth_sub:'誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。利用は無料です。',
+    booth_title:'フリーブース', booth_sub:'誰でも無料で使える専用掲示板です。フォロー関係なく全員に表示され、全員が返信できます。画像と音楽も付けられます。利用は無料です。',
     booth_ph:'ブースに書き込む',
     special_title:'専用ブース', special_sub:'写真やGIFを中心に投稿できるメディア専用ブースです。投票と予約投稿も使えます。利用は無料です。',
     special_ph:'写真と一緒にひとこと（画像だけでも投稿できます）',
     add_images:'画像を追加', img_note:'最大4枚・1枚5MBまで（写真 / GIF）',
+    add_music:'音楽を追加', attach_note:'画像は最大4枚・1枚5MBまで／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）',
+    audio_too_big:'音楽は10MBまでです', audio_type:'対応形式は mp3 / m4a / wav / ogg です',
     add_poll:'投票を追加', add_option:'選択肢を追加', poll_option_ph:'選択肢',
     schedule_label:'予約投稿（任意）', scheduled:'予約中', votes_unit:'票',
     img_too_big:'画像は1枚5MBまでです', img_type:'対応形式は jpeg / png / gif / webp です',
@@ -460,7 +484,7 @@ const I18N = {
     call_rejected:'相手が通話を拒否しました', call_ended:'通話が終了しました',
     call_note:'無料の音声通話です。ネットワーク環境によっては繋がらない場合があります。',
     free_current:'無料プラン（現在のプラン）', mic_error:'マイクの許可が必要です',
-    compose_ph:'いま何を売っていますか？ 何を探していますか？', link_ph:'商品リンク（https://…）',
+    compose_ph:'自由に書き込む', link_ph:'商品リンク（https://…）',
     price_ph:'価格（例 ¥1,000）', pr_label:'広告・PR投稿', post_btn:'投稿する',
     tl_reco:'おすすめ', tl_follow:'フォロー中', tl_pr:'PR・商品', tl_latest:'最新', tl_saved:'保存済み',
     replies:'返信', reply_ph:'返信を書く', reply_btn:'返信する',
@@ -482,11 +506,13 @@ const I18N = {
     to_register:'新規登録はこちら', to_login:'ログインはこちら', shop:'店舗を見る' },
   en: { nav_home:'Home', nav_free:'Free Booth', nav_special:'Special Booth', nav_plaza:'Business Plaza', nav_plans:'Premium',
     friend_search:'Find friends', profile:'Profile', legal:'Legal',
-    booth_title:'Free Booth', booth_sub:'A public board anyone can use for free. Posts are shown to everyone regardless of follows, and everyone can reply.',
+    booth_title:'Free Booth', booth_sub:'A public board anyone can use for free. Posts are shown to everyone regardless of follows, and everyone can reply. You can attach images and music too.',
     booth_ph:'Post to the booth',
     special_title:'Special Booth', special_sub:'A media booth for photos and GIFs, with polls and scheduled posts. Free to use.',
     special_ph:'Say something with your photo (images alone are fine too)',
     add_images:'Add images', img_note:'Up to 4 images, 5MB each (photos / GIF)',
+    add_music:'Add music', attach_note:'Images: up to 4, 5MB each / Music: 1 file, up to 10MB (mp3 / m4a / wav / ogg)',
+    audio_too_big:'Music must be at most 10MB', audio_type:'Supported formats: mp3 / m4a / wav / ogg',
     add_poll:'Add a poll', add_option:'Add an option', poll_option_ph:'Option',
     schedule_label:'Schedule this post (optional)', scheduled:'Scheduled', votes_unit:'votes',
     img_too_big:'Each image must be at most 5MB', img_type:'Supported formats: jpeg / png / gif / webp',
@@ -500,7 +526,7 @@ const I18N = {
     call_rejected:'The other person declined the call', call_ended:'Call ended',
     call_note:'Free voice call. Some network environments may not connect.',
     free_current:'Free plan (current plan)', mic_error:'Microphone permission is required',
-    compose_ph:'What are you selling? What are you looking for?', link_ph:'Product link (https://…)',
+    compose_ph:'Write freely', link_ph:'Product link (https://…)',
     price_ph:'Price (e.g. ¥1,000)', pr_label:'Ad / PR post', post_btn:'Post',
     tl_reco:'Recommended', tl_follow:'Following', tl_pr:'PR & Products', tl_latest:'Latest', tl_saved:'Saved',
     replies:'Replies', reply_ph:'Write a reply', reply_btn:'Reply',
@@ -700,8 +726,11 @@ function postHtml(p) {
   const biz = p.business_name ? `<span class="bizchip" data-user="${esc(p.username)}">${esc(p.business_name)} ・ ${esc(p.business_category || '')}</span>` : '';
   const scheduled = p.publish_at && new Date(p.publish_at) > new Date()
     ? `<span class="sched">${t('scheduled')} ・ ${fmtTime(p.publish_at)}</span>` : '';
-  const media = (p.media && p.media.length)
-    ? `<div class="media-grid ${p.media.length === 1 ? 'single' : ''}">${p.media.map(m => `<img src="/api/media/${m.id}" alt="" loading="lazy">`).join('')}</div>` : '';
+  const imgMedia = (p.media || []).filter(m => m.kind !== 'audio');
+  const audioMedia = (p.media || []).filter(m => m.kind === 'audio');
+  const media = imgMedia.length
+    ? `<div class="media-grid ${imgMedia.length === 1 ? 'single' : ''}">${imgMedia.map(m => `<img src="/api/media/${m.id}" alt="" loading="lazy">`).join('')}</div>` : '';
+  const audio = audioMedia.map(m => `<audio class="paudio" controls preload="metadata" src="/api/media/${m.id}"></audio>`).join('');
   return `<div class="post" data-id="${p.id}">
     <div class="phead">
       ${avatarHtml(p, 'av-sm')}
@@ -712,6 +741,7 @@ function postHtml(p) {
     </div>
     ${p.body ? `<div class="pbody">${p.is_pr ? '<span class="pr">PR</span> ' : ''}${esc(p.body)}</div>` : (p.is_pr ? '<div class="pbody"><span class="pr">PR</span></div>' : '')}
     ${media}
+    ${audio}
     ${pollHtml(p)}
     ${p.link_url ? `<a class="plink" href="${esc(p.link_url)}" target="_blank" rel="noopener">${p.price_text ? `<span class="price">${esc(p.price_text)}</span> ・ ` : ''}${esc(p.link_url)}</a>` : (p.price_text ? `<div class="price">${esc(p.price_text)}</div>` : '')}
     <div class="actions">
@@ -772,6 +802,76 @@ document.querySelectorAll('#tlTabs button').forEach(b => b.addEventListener('cli
   loadTimeline(b.dataset.tl);
 }));
 
+/* Shared image + music attachments for the home and free-booth composers
+   (the same parts in both). Images: [{ mime, data(base64), url }], up to 4
+   at 5MB each; music: { mime, data, name } | null, one file up to 10MB.
+   Element ids are <prefix>Files / <prefix>Audio / <prefix>Thumbs /
+   <prefix>AudioChip. */
+const ATTACH_IMG_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const ATTACH_AUDIO_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/ogg'];
+function createAttach(prefix, errId) {
+  const state = { images: [], audio: null };
+  const thumbs = document.getElementById(prefix + 'Thumbs');
+  const chip = document.getElementById(prefix + 'AudioChip');
+  const err = () => document.getElementById(errId);
+  function render() {
+    thumbs.innerHTML = state.images.map((m, i) =>
+      `<span class="thumb"><img src="${m.url}" alt=""><button type="button" data-rm="${i}">✕</button></span>`).join('');
+    thumbs.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
+      URL.revokeObjectURL(state.images[Number(b.dataset.rm)].url);
+      state.images.splice(Number(b.dataset.rm), 1);
+      render();
+    }));
+    chip.innerHTML = state.audio
+      ? `<span class="achip">🎵 <span class="aname">${esc(state.audio.name)}</span><button type="button" data-arm="1">✕</button></span>` : '';
+    const rm = chip.querySelector('[data-arm]');
+    if (rm) rm.addEventListener('click', () => { state.audio = null; render(); });
+  }
+  document.getElementById(prefix + 'Files').addEventListener('change', (e) => {
+    err().textContent = '';
+    for (const f of e.target.files) {
+      if (state.images.length >= 4) break;
+      if (!ATTACH_IMG_TYPES.includes(f.type)) { err().textContent = t('img_type'); continue; }
+      if (f.size > 5 * 1024 * 1024) { err().textContent = t('img_too_big'); continue; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        state.images.push({ mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), url: URL.createObjectURL(f) });
+        render();
+      };
+      reader.readAsDataURL(f);
+    }
+    e.target.value = '';
+  });
+  document.getElementById(prefix + 'Audio').addEventListener('change', (e) => {
+    err().textContent = '';
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!ATTACH_AUDIO_TYPES.includes(f.type)) { err().textContent = t('audio_type'); return; }
+    if (f.size > 10 * 1024 * 1024) { err().textContent = t('audio_too_big'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      state.audio = { mime: f.type, data: dataUrl.slice(dataUrl.indexOf(',') + 1), name: f.name };
+      render();
+    };
+    reader.readAsDataURL(f);
+  });
+  return {
+    payload() {
+      const p = { media: state.images.map(m => ({ mime: m.mime, data: m.data })) };
+      if (state.audio) p.audio = { mime: state.audio.mime, data: state.audio.data };
+      return p;
+    },
+    reset() {
+      state.images.forEach(m => URL.revokeObjectURL(m.url));
+      state.images = []; state.audio = null; render();
+    },
+  };
+}
+const composeAttach = createAttach('compose', 'composeErr');
+
 const composeBody = document.getElementById('composeBody');
 composeBody.addEventListener('input', () => {
   document.getElementById('charCount').textContent = composeBody.value.length + ' / 500';
@@ -785,10 +885,12 @@ document.getElementById('postBtn').addEventListener('click', async () => {
       linkUrl: document.getElementById('composeLink').value || undefined,
       priceText: document.getElementById('composePrice').value || undefined,
       isPr: document.getElementById('composePr').checked,
+      ...composeAttach.payload(),
     });
     composeBody.value = ''; document.getElementById('composeLink').value = '';
     document.getElementById('composePrice').value = ''; document.getElementById('composePr').checked = false;
     document.getElementById('charCount').textContent = '0 / 500';
+    composeAttach.reset();
     loadTimeline('latest');
   } catch (e) { err.textContent = e.message; }
 });
@@ -803,6 +905,7 @@ async function loadBooth() {
     bindPosts(feed);
   } catch (e) { feed.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
+const boothAttach = createAttach('booth', 'boothErr');
 const boothBody = document.getElementById('boothBody');
 boothBody.addEventListener('input', () => {
   document.getElementById('boothCount').textContent = boothBody.value.length + ' / 500';
@@ -817,10 +920,12 @@ document.getElementById('boothPostBtn').addEventListener('click', async () => {
       priceText: document.getElementById('boothPrice').value || undefined,
       isPr: document.getElementById('boothPr').checked,
       board: 'free',
+      ...boothAttach.payload(),
     });
     boothBody.value = ''; document.getElementById('boothLink').value = '';
     document.getElementById('boothPrice').value = ''; document.getElementById('boothPr').checked = false;
     document.getElementById('boothCount').textContent = '0 / 500';
+    boothAttach.reset();
     loadBooth();
   } catch (e) { err.textContent = e.message; }
 });
