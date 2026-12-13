@@ -113,13 +113,16 @@ CREATE TABLE IF NOT EXISTS warnings (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- Images attached to special-booth posts. Kept in the database (bytea) at
--- this scale and served through GET /api/media/:id.
+-- Attachments on posts: images (special booth, free booth and home posts)
+-- and one music file (free booth and home posts). Kept in the database
+-- (bytea) at this scale and served through GET /api/media/:id. The kind
+-- column tells the player apart from the image grid.
 CREATE TABLE IF NOT EXISTS media (
   id         SERIAL PRIMARY KEY,
   post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   mime       TEXT NOT NULL,
+  kind       TEXT NOT NULL DEFAULT 'image' CHECK (kind IN ('image','audio')),
   data       BYTEA NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now()
 );
@@ -158,6 +161,11 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ;
 ALTER TABLE posts DROP CONSTRAINT IF EXISTS posts_board_check;
 ALTER TABLE posts ADD CONSTRAINT posts_board_check CHECK (board IN ('home','free','special'));
 CREATE INDEX IF NOT EXISTS idx_posts_board ON posts (board, created_at DESC);
+-- The kind column postdates the first media table (images only back then);
+-- existing rows are images, which is exactly the default.
+ALTER TABLE media ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'image';
+ALTER TABLE media DROP CONSTRAINT IF EXISTS media_kind_check;
+ALTER TABLE media ADD CONSTRAINT media_kind_check CHECK (kind IN ('image','audio'));
 CREATE INDEX IF NOT EXISTS idx_media_post ON media (post_id, id);
 CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes (poll_id);
 `;
