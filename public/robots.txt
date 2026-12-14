@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://loop-sns.onrender.com/sitemap.xml
