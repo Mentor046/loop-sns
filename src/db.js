@@ -248,6 +248,42 @@ CREATE INDEX IF NOT EXISTS idx_tracks_owner ON tracks (owner_id, created_at DESC
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages (sender_id, recipient_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages (recipient_id, sender_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (recipient_id, read_at);
+
+-- Live streaming (WebRTC, one broadcaster to many viewers). A stream
+-- row is created when the host goes live and flipped to 'ended' when
+-- the stream stops. The media itself never touches the server (it
+-- flows peer-to-peer); the server keeps the catalogue row, relays the
+-- signaling and counts viewers. Moderation follows the same graduated
+-- rule as posts: a stream may be hidden ONLY when it is illegal
+-- content, and there is no account suspension anywhere.
+CREATE TABLE IF NOT EXISTS live_streams (
+  id           SERIAL PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title        TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live','ended')),
+  hidden       BOOLEAN DEFAULT FALSE,
+  hidden_reason TEXT,
+  peak_viewers INTEGER NOT NULL DEFAULT 0,
+  created_at   TIMESTAMPTZ DEFAULT now(),
+  ended_at     TIMESTAMPTZ
+);
+
+-- Reports against a live stream (the post-report flow cannot be reused
+-- directly because reports.post_id must reference a post). Same
+-- graduated statuses as post reports: pending -> warned / hidden /
+-- dismissed. Warnings themselves go into the shared warnings table
+-- with post_id NULL.
+CREATE TABLE IF NOT EXISTS live_reports (
+  id          SERIAL PRIMARY KEY,
+  stream_id   INTEGER NOT NULL REFERENCES live_streams(id) ON DELETE CASCADE,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason      TEXT NOT NULL,
+  status      TEXT DEFAULT 'pending' CHECK (status IN ('pending','warned','hidden','dismissed')),
+  created_at  TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_streams_status ON live_streams (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_live_reports_status ON live_reports (status, created_at ASC);
 `;
 
 async function migrate() {
