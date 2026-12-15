@@ -128,6 +128,11 @@
   .emoji-empty{color:var(--muted);font-size:.85rem;padding:.6rem .2rem}
   .pvideo{width:100%;max-height:480px;background:#000;border-radius:10px;margin:.45rem 0}
   .vchip{display:inline-flex;align-items:center;gap:.5rem;margin-top:.5rem}
+  /* Live streaming */
+  .livebadge{display:inline-block;background:#e0245e;color:#fff;border-radius:6px;padding:.08rem .45rem;font-size:.75rem;font-weight:700;letter-spacing:.04em;vertical-align:middle}
+  .livecard{border:1px solid var(--line);border-radius:12px;padding:.6rem .7rem;margin:.45rem 0;background:#fff}
+  .livevideo{width:100%;max-height:70vh;background:#000;border-radius:10px;display:block}
+  .livestrip{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
   /* TikTok-style vertical video feed */
   .vfeed{display:flex;flex-direction:column;gap:1.2rem}
   .vitem{border:1px solid var(--line);border-radius:14px;padding:.7rem;background:#fff}
@@ -257,6 +262,7 @@
     <button data-view="free">💬 <span data-i18n="nav_free">フリーブース</span></button>
     <button data-view="special">📷 <span data-i18n="nav_special">専用ブース</span></button>
     <button data-view="videos">🎬 <span data-i18n="nav_videos">動画</span></button>
+    <button data-view="live">📡 <span data-i18n="nav_live">ライブ配信</span></button>
     <button data-view="chats">✉️ <span data-i18n="nav_chat">チャット</span><span class="chat-unread hidden" id="drawerChatBadge">0</span></button>
     <button data-view="plaza">🏢 <span data-i18n="nav_plaza">ビジネス広場</span></button>
     <button data-view="plans">💎 <span data-i18n="nav_plans">プレミアム</span></button>
@@ -318,6 +324,7 @@
         <button data-tl="latest" data-i18n="tl_latest">最新</button>
         <button data-tl="saved" data-i18n="tl_saved">保存済み</button>
       </div>
+      <div class="card hidden" id="liveStrip"></div>
       <div class="card" id="feed"></div>
     </div>
 
@@ -407,6 +414,43 @@
       <div class="vfeed" id="videoFeed"></div>
     </div>
 
+    <!-- LIVE STREAMING -->
+    <div id="view-live" class="hidden">
+      <div class="card">
+        <h2>📡 <span data-i18n="live_title">ライブ配信</span></h2>
+        <p class="muted" data-i18n="live_sub">ブラウザからそのまま配信できます。視聴はどなたでも無料です。</p>
+        <div id="liveStartPane">
+          <div class="row">
+            <input type="text" id="liveTitleInput" maxlength="100" data-i18n-ph="live_title_ph" placeholder="配信タイトル" style="flex:2">
+            <button class="btn" id="liveStartBtn" data-i18n="live_start">配信をはじめる</button>
+          </div>
+          <p class="muted" data-i18n="live_note">配信にはカメラとマイクの許可が必要です。映像は視聴者と直接つながる方式のため、ネットワーク環境によっては繋がらない場合があります。</p>
+          <div class="err" id="liveErr"></div>
+        </div>
+        <div id="liveHostPane" class="hidden">
+          <div class="row"><span class="livebadge">LIVE</span><strong id="liveHostTitle"></strong>
+            <span class="muted"><span data-i18n="live_viewers">視聴者</span>: <span id="liveHostViewers">0</span></span>
+            <div class="spacer"></div>
+            <button class="btn sub" id="liveEndBtn" data-i18n="live_end">配信を終了</button></div>
+          <video id="livePreview" class="livevideo" autoplay playsinline muted></video>
+        </div>
+      </div>
+      <div class="card hidden" id="liveWatchPane">
+        <div class="row"><span class="livebadge">LIVE</span><strong id="liveWatchTitle"></strong>
+          <span class="muted"><span data-i18n="live_viewers">視聴者</span>: <span id="liveWatchViewers">0</span></span>
+          <div class="spacer"></div>
+          <button class="btn sub" id="liveReportBtn" data-i18n="report">通報</button>
+          <button class="btn sub" id="liveBackBtn" data-i18n="live_back">一覧へ戻る</button></div>
+        <p class="muted" id="liveWatchHost"></p>
+        <video id="livePlayer" class="livevideo" autoplay playsinline controls></video>
+        <div class="err" id="liveWatchErr"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="live_now">配信中</h3>
+        <div id="liveList"></div>
+      </div>
+    </div>
+
     <!-- PROFILE -->
     <div id="view-profile" class="hidden">
       <div class="card" id="profileCard"></div>
@@ -431,6 +475,7 @@
 
     <!-- PLAZA -->
     <div id="view-plaza" class="hidden">
+      <div class="card hidden" id="liveStripPlaza"></div>
       <div class="card">
         <h2 data-i18n="plaza_title">ビジネス広場</h2>
         <p class="muted" data-i18n="plaza_sub">自分のビジネスを登録して、投稿と一緒に見つけてもらう場所です。</p>
@@ -822,6 +867,13 @@ const I18N = {
     call_time_up:'10分になりました。通話を終了します',
     call_remaining:'残り', call_last_minute:'残り約1分',
     call_note:'友達同士（相互フォロー）で使える無料の音声通話です（1回最大10分）。ネットワーク環境によっては繋がらない場合があります。',
+    nav_live:'ライブ配信', live_title:'ライブ配信',
+    live_sub:'ブラウザからそのまま配信できます。視聴はどなたでも無料です。',
+    live_title_ph:'配信タイトル', live_start:'配信をはじめる', live_end:'配信を終了',
+    live_note:'配信にはカメラとマイクの許可が必要です。映像は視聴者と直接つながる方式のため、ネットワーク環境によっては繋がらない場合があります。',
+    live_now:'配信中', live_none:'現在、配信中のライブはありません', live_watch:'見る',
+    live_viewers:'視聴者', live_back:'一覧へ戻る', live_ended_msg:'配信は終了しました',
+    live_cam_error:'カメラとマイクの許可が必要です', live_report_title:'配信を通報',
     free_current:'無料プラン（現在のプラン）', mic_error:'マイクの許可が必要です',
     compose_ph:'自由に書き込む', link_ph:'商品リンク（https://…）',
     price_ph:'価格（例 ¥1,000）', pr_label:'広告・PR投稿', post_btn:'投稿する',
@@ -908,6 +960,13 @@ const I18N = {
     call_time_up:'10 minutes reached. The call has ended.',
     call_remaining:'Left', call_last_minute:'About 1 minute left',
     call_note:'Free voice calls between friends (mutual follows), up to 10 minutes per call. Some network environments may not connect.',
+    nav_live:'Live', live_title:'Live streaming',
+    live_sub:'Go live right from your browser. Watching is free for everyone.',
+    live_title_ph:'Stream title', live_start:'Start streaming', live_end:'End stream',
+    live_note:'Streaming needs camera and microphone permission. Video connects directly to viewers, so some network environments may not connect.',
+    live_now:'Live now', live_none:'No live streams right now', live_watch:'Watch',
+    live_viewers:'Viewers', live_back:'Back to list', live_ended_msg:'This stream has ended',
+    live_cam_error:'Camera and microphone permission is required', live_report_title:'Report stream',
     free_current:'Free plan (current plan)', mic_error:'Microphone permission is required',
     compose_ph:'Write freely', link_ph:'Product link (https://…)',
     price_ph:'Price (e.g. ¥1,000)', pr_label:'Ad / PR post', post_btn:'Post',
@@ -998,6 +1057,7 @@ let token = localStorage.getItem('loop_token') || '';
 let currentTl = 'recommended';
 let currentPostId = null;
 let reportTargetId = null;
+let reportStreamId = null;   // set instead of reportTargetId when reporting a live stream
 const CATS = ['物販','アフィリエイト','占い・鑑定','競馬情報','デジタル商品','サービス','その他'];
 let plazaCat = '';
 /* Interest presets (kept in sync with INTEREST_CATEGORIES in src/server.js). */
@@ -1054,7 +1114,7 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(loc(), { month:'numeric', 
 let currentView = 'home';
 function show(view) {
   currentView = view;
-  ['home','free','special','videos','profile','post','plaza','plans','tracks','warnings','connections','discover','chats','chat'].forEach(v => {
+  ['home','free','special','videos','live','profile','post','plaza','plans','tracks','warnings','connections','discover','chats','chat'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('#drawerNav button[data-view]').forEach(b => {
@@ -1065,6 +1125,7 @@ function show(view) {
   if (view === 'free') loadBooth();
   if (view === 'special') loadSpecial();
   if (view === 'videos') loadVideos();
+  if (view === 'live') loadLive();
   if (view === 'plaza') loadPlaza();
   if (view === 'plans') loadPlans();
   if (view === 'tracks') loadTracksView();
@@ -1260,7 +1321,7 @@ function bindPostEl(el) {
       }
       if (!me) return openAuth('login');
       try {
-        if (act === 'report') { reportTargetId = id; document.getElementById('reportModal').classList.add('open'); return; }
+        if (act === 'report') { reportTargetId = id; reportStreamId = null; document.getElementById('reportModal').classList.add('open'); return; }
         if (act === 'del') { await api('DELETE', '/api/posts/' + id); el.remove(); return; }
         const r = await api('POST', `/api/posts/${id}/${act}`);
         btn.classList.toggle('on', r.active);
@@ -1273,6 +1334,7 @@ async function loadTimeline(kind) {
   document.querySelectorAll('#tlTabs button').forEach(b => b.classList.toggle('active', b.dataset.tl === kind));
   const feed = document.getElementById('feed');
   feed.innerHTML = '<span class="muted">…</span>';
+  refreshLiveStrips();
   try {
     const data = kind === 'saved' ? await api('GET', '/api/saved') : await api('GET', '/api/timeline/' + kind);
     feed.innerHTML = data.posts.length ? data.posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
@@ -1904,6 +1966,7 @@ document.getElementById('replyBtn').addEventListener('click', async () => {
 
 /* -------------------------------- plaza --------------------------------- */
 async function loadPlaza() {
+  refreshLiveStrips();
   const chips = document.getElementById('catChips');
   chips.innerHTML = [''].concat(CATS).map(c =>
     `<span class="chip ${plazaCat === c ? 'active' : ''}" data-cat="${esc(c)}">${c || t('cat_all')}</span>`).join('');
@@ -2058,7 +2121,12 @@ document.getElementById('reportCancel').addEventListener('click', () => document
 document.getElementById('reportSubmit').addEventListener('click', async () => {
   const err = document.getElementById('reportErr'); err.textContent = '';
   try {
-    await api('POST', '/api/reports', { postId: Number(reportTargetId), reason: document.getElementById('reportReason').value });
+    if (reportStreamId) {
+      await api('POST', '/api/live/' + reportStreamId + '/report', { reason: document.getElementById('reportReason').value });
+      reportStreamId = null;
+    } else {
+      await api('POST', '/api/reports', { postId: Number(reportTargetId), reason: document.getElementById('reportReason').value });
+    }
     document.getElementById('reportModal').classList.remove('open');
     document.getElementById('reportReason').value = '';
   } catch (e) { err.textContent = e.message; }
@@ -2573,6 +2641,7 @@ function connectWs() {
 }
 function disconnectWs() {
   endCall(false);
+  leaveLiveWatch();
   if (ws) { try { ws.close(); } catch (e) {} ws = null; }
   onlineSet = new Set();
 }
@@ -2586,6 +2655,12 @@ function refreshCallButtons() {
 }
 
 async function handleSignal(msg) {
+  if (msg.type === 'live-update') {
+    refreshLiveStrips();
+    if (currentView === 'live' && !liveWatchingId && !liveHostStreamId) loadLiveList();
+    return;
+  }
+  if (msg.type && msg.type.indexOf('live-') === 0) { onLiveSignal(msg); return; }
   if (msg.type === 'chat') { onChatSignal(msg); return; }
   if (msg.type === 'chat-read') { onChatReadSignal(msg); return; }
   if (msg.type === 'presence') {
@@ -2748,6 +2823,267 @@ document.getElementById('callDecline').addEventListener('click', () => {
   document.getElementById('callModal').classList.remove('open');
   if (callPeerId) wsSendMsg({ type: 'call-reject', to: callPeerId });
   resetCallState();
+});
+
+/* ---------------------------- live streaming ---------------------------- */
+/* One host streams camera + microphone from their browser; every
+   viewer holds one WebRTC peer connection directly with the host (a
+   small mesh), with signaling relayed over the same WebSocket as the
+   voice calls. There is no TURN server (the same trade-off as calls),
+   so strict NATs may fail to connect — the live view carries that
+   note. Moderation is unchanged: viewers can report a stream, and a
+   stream can only be hidden as illegal content. */
+let liveHostStreamId = null;   // stream I am hosting, if any
+let liveHostMedia = null;      // my camera/mic stream while hosting
+let liveHostPcs = new Map();   // viewerId -> { pc, pendingIce: [] }
+let liveHostEnding = false;    // true while my own end request is in flight
+let liveWatchingId = null;     // stream I am watching, if any
+let liveWatchPc = null;        // my peer connection as a viewer
+let liveWatchPendingIce = [];  // ICE received before the offer arrived
+
+function updateLivePanes() {
+  document.getElementById('liveStartPane').classList.toggle('hidden', !!liveHostStreamId);
+  document.getElementById('liveHostPane').classList.toggle('hidden', !liveHostStreamId);
+  document.getElementById('liveWatchPane').classList.toggle('hidden', !liveWatchingId);
+}
+
+async function refreshLiveStrips() {
+  const strips = [document.getElementById('liveStrip'), document.getElementById('liveStripPlaza')];
+  if (!strips[0] && !strips[1]) return;
+  try {
+    const data = await api('GET', '/api/live');
+    const html = data.streams.length
+      ? `<div class="livestrip"><span class="livebadge">LIVE</span>` +
+        data.streams.slice(0, 3).map(s =>
+          `<button class="btn sub" data-live-watch="${s.id}">📡 ${esc(s.title)} (@${esc(s.host_username)}) ・ ${t('live_viewers')} ${s.viewer_count}</button>`).join('') +
+        `<button class="btn sub" data-live-open="1">📡 ${t('nav_live')}</button></div>`
+      : '';
+    for (const el of strips) {
+      if (!el) continue;
+      el.innerHTML = html;
+      el.classList.toggle('hidden', !html);
+      el.querySelectorAll('[data-live-watch]').forEach(b =>
+        b.addEventListener('click', () => { show('live'); watchLive(Number(b.dataset.liveWatch)); }));
+      el.querySelectorAll('[data-live-open]').forEach(b =>
+        b.addEventListener('click', () => show('live')));
+    }
+  } catch (e) { /* the strips are decorative; the live view itself reports errors */ }
+}
+
+async function loadLive() {
+  updateLivePanes();
+  await loadLiveList();
+}
+
+async function loadLiveList() {
+  const el = document.getElementById('liveList');
+  if (!el) return;
+  try {
+    const data = await api('GET', '/api/live');
+    el.innerHTML = data.streams.length ? data.streams.map(s => `
+      <div class="livecard">
+        <div class="row"><span class="livebadge">LIVE</span><strong>${esc(s.title)}</strong>
+          <span class="muted">${esc(s.host_name || '')} (@${esc(s.host_username)})</span>
+          <span class="muted">${t('live_viewers')}: ${s.viewer_count}</span>
+          <div class="spacer"></div>
+          ${me && me.id === s.user_id ? '' : `<button class="btn sub" data-live-watch="${s.id}">${t('live_watch')}</button>`}
+        </div>
+      </div>`).join('') : `<span class="muted">${t('live_none')}</span>`;
+    el.querySelectorAll('[data-live-watch]').forEach(b =>
+      b.addEventListener('click', () => watchLive(Number(b.dataset.liveWatch))));
+  } catch (e) {
+    el.innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  }
+}
+
+/* ------------------------------- hosting -------------------------------- */
+async function startLive() {
+  if (!me) return openAuth('login');
+  const err = document.getElementById('liveErr'); err.textContent = '';
+  const title = document.getElementById('liveTitleInput').value.trim();
+  if (!title) { err.textContent = t('live_title_ph'); return; }
+  try {
+    liveHostMedia = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  } catch (e) { err.textContent = t('live_cam_error'); return; }
+  let data;
+  try {
+    data = await api('POST', '/api/live', { title });
+  } catch (e) {
+    liveHostMedia.getTracks().forEach(tr => tr.stop());
+    liveHostMedia = null;
+    err.textContent = e.message;
+    return;
+  }
+  liveHostStreamId = data.stream.id;
+  document.getElementById('liveHostTitle').textContent = title;
+  document.getElementById('liveHostViewers').textContent = '0';
+  document.getElementById('livePreview').srcObject = liveHostMedia;
+  updateLivePanes();
+  loadLiveList();
+  refreshLiveStrips();
+}
+
+function teardownHostLocal() {
+  liveHostStreamId = null;
+  for (const entry of liveHostPcs.values()) { try { entry.pc.close(); } catch (e) {} }
+  liveHostPcs = new Map();
+  if (liveHostMedia) { liveHostMedia.getTracks().forEach(tr => tr.stop()); liveHostMedia = null; }
+  const pv = document.getElementById('livePreview');
+  if (pv) pv.srcObject = null;
+  updateLivePanes();
+}
+
+async function endLiveHosting() {
+  const id = liveHostStreamId;
+  liveHostEnding = true;
+  teardownHostLocal();
+  if (id) await api('POST', '/api/live/' + id + '/end').catch(() => {});
+  liveHostEnding = false;
+  if (currentView === 'live') loadLiveList();
+  refreshLiveStrips();
+}
+
+function hostConnectViewer(viewerId) {
+  if (!liveHostMedia || !liveHostStreamId) return;
+  const conn = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const entry = { pc: conn, pendingIce: [] };
+  liveHostPcs.set(viewerId, entry);
+  liveHostMedia.getTracks().forEach(tr => conn.addTrack(tr, liveHostMedia));
+  conn.addEventListener('icecandidate', (e) => {
+    if (e.candidate) wsSendMsg({ type: 'live-ice', streamId: liveHostStreamId, to: viewerId, candidate: e.candidate.toJSON() });
+  });
+  (async () => {
+    try {
+      const offer = await conn.createOffer();
+      await conn.setLocalDescription(offer);
+      wsSendMsg({ type: 'live-offer', streamId: liveHostStreamId, to: viewerId, offer });
+    } catch (e) { /* viewer side will time out and can re-enter */ }
+  })();
+}
+
+/* ------------------------------- watching ------------------------------- */
+async function watchLive(id) {
+  if (liveHostStreamId) return; // while hosting, the host pane owns the view
+  leaveLiveWatch();
+  let data;
+  try { data = await api('GET', '/api/live/' + id); }
+  catch (e) { alert(e.message); return; }
+  if (!data.stream || data.stream.status !== 'live' || data.stream.hidden) {
+    alert(t('live_ended_msg'));
+    loadLiveList();
+    return;
+  }
+  liveWatchingId = id;
+  liveWatchPendingIce = [];
+  document.getElementById('liveWatchTitle').textContent = data.stream.title;
+  document.getElementById('liveWatchHost').textContent =
+    (data.stream.host_name || '') + ' (@' + data.stream.host_username + ')';
+  document.getElementById('liveWatchViewers').textContent = data.stream.viewer_count;
+  document.getElementById('liveWatchErr').textContent = '';
+  updateLivePanes();
+  wsSendMsg({ type: 'live-join', streamId: id });
+}
+
+function leaveLiveWatch() {
+  if (liveWatchingId) wsSendMsg({ type: 'live-leave', streamId: liveWatchingId });
+  liveWatchingId = null;
+  if (liveWatchPc) { try { liveWatchPc.close(); } catch (e) {} liveWatchPc = null; }
+  const player = document.getElementById('livePlayer');
+  if (player) player.srcObject = null;
+  updateLivePanes();
+}
+
+/* --------------------------- live signaling ----------------------------- */
+async function onLiveSignal(msg) {
+  if (msg.type === 'live-viewer-join' && liveHostStreamId === msg.streamId) {
+    document.getElementById('liveHostViewers').textContent = msg.viewerCount;
+    hostConnectViewer(msg.viewerId);
+    return;
+  }
+  if (msg.type === 'live-viewer-leave' && liveHostStreamId === msg.streamId) {
+    document.getElementById('liveHostViewers').textContent = msg.viewerCount;
+    const entry = liveHostPcs.get(msg.viewerId);
+    if (entry) { try { entry.pc.close(); } catch (e) {} liveHostPcs.delete(msg.viewerId); }
+    return;
+  }
+  if (msg.type === 'live-viewer-count') {
+    if (liveHostStreamId === msg.streamId) document.getElementById('liveHostViewers').textContent = msg.viewerCount;
+    if (liveWatchingId === msg.streamId) document.getElementById('liveWatchViewers').textContent = msg.viewerCount;
+    return;
+  }
+  if (msg.type === 'live-offer' && liveWatchingId === msg.streamId) {
+    if (liveWatchPc) { try { liveWatchPc.close(); } catch (e) {} }
+    const conn = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    liveWatchPc = conn;
+    conn.addEventListener('icecandidate', (e) => {
+      if (e.candidate) wsSendMsg({ type: 'live-ice', streamId: liveWatchingId, to: msg.from, candidate: e.candidate.toJSON() });
+    });
+    conn.addEventListener('track', (e) => {
+      document.getElementById('livePlayer').srcObject = e.streams[0];
+    });
+    try {
+      await conn.setRemoteDescription(new RTCSessionDescription(msg.offer));
+      for (const c of liveWatchPendingIce) { try { await conn.addIceCandidate(c); } catch (e) {} }
+      liveWatchPendingIce = [];
+      const answer = await conn.createAnswer();
+      await conn.setLocalDescription(answer);
+      wsSendMsg({ type: 'live-answer', streamId: liveWatchingId, to: msg.from, answer });
+    } catch (e) { /* a fresh offer follows if the host retries */ }
+    return;
+  }
+  if (msg.type === 'live-answer' && liveHostStreamId === msg.streamId) {
+    const entry = liveHostPcs.get(msg.from);
+    if (!entry) return;
+    try {
+      await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+      for (const c of entry.pendingIce) { try { await entry.pc.addIceCandidate(c); } catch (e) {} }
+      entry.pendingIce = [];
+    } catch (e) { /* stale answer for a closed connection */ }
+    return;
+  }
+  if (msg.type === 'live-ice') {
+    const cand = msg.candidate ? new RTCIceCandidate(msg.candidate) : null;
+    if (!cand) return;
+    if (liveHostStreamId === msg.streamId) {
+      const entry = liveHostPcs.get(msg.from);
+      if (!entry) return;
+      if (entry.pc.remoteDescription) { try { await entry.pc.addIceCandidate(cand); } catch (e) {} }
+      else entry.pendingIce.push(cand);
+    } else if (liveWatchingId === msg.streamId) {
+      if (liveWatchPc && liveWatchPc.remoteDescription) { try { await liveWatchPc.addIceCandidate(cand); } catch (e) {} }
+      else liveWatchPendingIce.push(cand);
+    }
+    return;
+  }
+  if (msg.type === 'live-ended') {
+    if (liveWatchingId === msg.streamId) {
+      leaveLiveWatch();
+      alert(t('live_ended_msg'));
+      if (currentView === 'live') loadLiveList();
+    }
+    if (liveHostStreamId === msg.streamId && !liveHostEnding) {
+      // Ended from outside (moderation hide, replaced, host offline):
+      // tear the local host side down to match.
+      teardownHostLocal();
+      if (currentView === 'live') loadLiveList();
+    }
+    refreshLiveStrips();
+    return;
+  }
+  // 'live-joined' is a pure acknowledgement; nothing to do.
+}
+
+document.getElementById('liveStartBtn').addEventListener('click', startLive);
+document.getElementById('liveEndBtn').addEventListener('click', endLiveHosting);
+document.getElementById('liveBackBtn').addEventListener('click', () => { leaveLiveWatch(); loadLiveList(); });
+document.getElementById('liveReportBtn').addEventListener('click', () => {
+  if (!me) return openAuth('login');
+  if (!liveWatchingId) return;
+  reportTargetId = null;
+  reportStreamId = liveWatchingId;
+  document.getElementById('reportReason').value = '';
+  document.getElementById('reportErr').textContent = '';
+  document.getElementById('reportModal').classList.add('open');
 });
 
 /* ------------------------------ direct chat ----------------------------- */
