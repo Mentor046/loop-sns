@@ -1611,7 +1611,19 @@ app.get('/api/chats', authRequired, async (req, res) => {
      ORDER BY u.display_name, u.id`,
     [meId]
   );
-  const totalUnread = rows.reduce((n, r) => n + (r.unread || 0), 0);
+  /* The header badge covers group chats too: unread group messages are
+     messages in my groups newer than my per-group read marker that I
+     did not send myself. */
+  const { rows: gUnread } = await pool.query(
+    `SELECT COUNT(*)::int AS n
+     FROM chat_group_members m
+     JOIN group_messages gm ON gm.group_id = m.group_id
+       AND gm.id > m.last_read_message_id AND gm.sender_id <> $1
+     WHERE m.user_id = $1`,
+    [meId]
+  );
+  const totalUnread = rows.reduce((n, r) => n + (r.unread || 0), 0)
+    + (gUnread[0] ? gUnread[0].n : 0);
   res.json({ conversations: rows, friends, total_unread: totalUnread });
 });
 
@@ -1692,6 +1704,480 @@ app.post('/api/chats/:userId', authRequired, async (req, res) => {
     fromUsername: req.user.username,
   });
   res.status(201).json({ message });
+});
+
+/* --------------------------- group chat --------------------------------
+   Multi-member conversations between friends, free of charge — the
+   natural extension of the 1-to-1 chat above. The owner creates a
+   group and invites friends (mutual follows); any member may invite
+   their own friends, only the owner can remove a member, and anyone
+   may leave (ownership passes to the longest-standing member, and an
+   emptied group deletes itself). Sending is members-only, enforced
+   server-side on every request. New messages are pushed to online
+   members over the same WebSocket as { type: 'group-chat' } and are
+   always readable afterwards through the REST history. Read state is
+   per member (last_read_message_id), which also yields the "read by
+   N" count shown to the sender. Moderation follows the house rule:
+   report -> warning -> hide the single message, and only for illegal
+   content. There is no account-freeze path here, as everywhere else. */
+
+const GROUP_NAME_MAX = 50;
+const GROUP_MEMBER_MAX = 100; // incl. the owner; a sane small-group cap
+const GROUP_HISTORY_LIMIT = 200;
+
+function groupMessageJson(row) {
+  return {
+    id: row.id,
+    group_id: row.group_id,
+    sender_id: row.sender_id,
+    sender_name: row.sender_name,
+    sender_username: row.sender_username,
+    sender_official: !!row.sender_official,
+    sender_celebrity: !!row.sender_celebrity,
+    /* A hidden (illegal) message keeps its slot but not its body. */
+    body: row.hidden ? '' : row.body,
+    hidden: !!row.hidden,
+    read_count: row.read_count || 0,
+    created_at: row.created_at,
+  };
+}
+
+const GROUP_MSG_SELECT = `
+  SELECT gm.id, gm.group_id, gm.sender_id, gm.body, gm.hidden, gm.created_at,
+         u.display_name AS sender_name, u.username AS sender_username,
+         u.is_official AS sender_official, u.is_celebrity AS sender_celebrity,
+         (SELECT COUNT(*)::int FROM chat_group_members cm
+           WHERE cm.group_id = gm.group_id AND cm.user_id <> gm.sender_id
+             AND cm.last_read_message_id >= gm.id) AS read_count
+  FROM group_messages gm JOIN users u ON u.id = gm.sender_id`;
+
+/* Membership row for (me, group) or null. Every group endpoint starts
+   here: non-members see nothing but a 404. */
+async function groupMembership(meId, groupId) {
+  if (!Number.isInteger(groupId) || groupId <= 0) return null;
+  const { rows } = await pool.query(
+    `SELECT m.group_id, m.user_id, m.last_read_message_id,
+            g.name, g.owner_id, g.created_at
+     FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id
+     WHERE m.group_id = $1 AND m.user_id = $2`,
+    [groupId, meId]
+  );
+  return rows[0] || null;
+}
+
+async function groupMemberIds(groupId) {
+  const { rows } = await pool.query(
+    'SELECT user_id FROM chat_group_members WHERE group_id = $1', [groupId]
+  );
+  return rows.map(r => r.user_id);
+}
+
+/* Push a lightweight refresh hint to every online member (used after
+   membership changes, renames and message hides). */
+async function pushGroupUpdate(groupId, exceptUserId) {
+  const ids = await groupMemberIds(groupId);
+  for (const uid of ids) {
+    if (uid !== exceptUserId) sendToUser(uid, { type: 'group-update', groupId });
+  }
+}
+
+/* Advance my read marker to the newest message in the group; returns
+   how many messages were newly marked (0 when already up to date). */
+async function markGroupRead(meId, groupId) {
+  const { rows } = await pool.query(
+    `UPDATE chat_group_members m
+     SET last_read_message_id = GREATEST(
+       m.last_read_message_id,
+       COALESCE((SELECT MAX(id) FROM group_messages WHERE group_id = $1), 0))
+     WHERE m.group_id = $1 AND m.user_id = $2
+     RETURNING last_read_message_id`,
+    [groupId, meId]
+  );
+  return rows.length;
+}
+
+/* Tell the other members I have read up to the newest message, so a
+   sender's client can refresh its "read by N" counts. Deliberately a
+   separate, quieter signal than group-update: receiving it never
+   makes a client push anything back, so reads cannot ping-pong. */
+async function pushGroupRead(groupId, readerId) {
+  const ids = await groupMemberIds(groupId);
+  for (const uid of ids) {
+    if (uid !== readerId) sendToUser(uid, { type: 'group-read', groupId, by: readerId });
+  }
+}
+
+/* My groups: one row per group with the latest message, the unread
+   count and the member count, most recently active first. */
+app.get('/api/groups', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const { rows } = await pool.query(
+    `SELECT g.id, g.name, g.owner_id, g.created_at,
+            (SELECT COUNT(*)::int FROM chat_group_members
+              WHERE group_id = g.id) AS member_count,
+            lm.body AS last_body, lm.hidden AS last_hidden,
+            lm.created_at AS last_at, lm.sender_id AS last_sender_id,
+            lu.display_name AS last_sender_name,
+            (SELECT COUNT(*)::int FROM group_messages
+              WHERE group_id = g.id AND id > m.last_read_message_id
+                AND sender_id <> $1) AS unread
+     FROM chat_group_members m
+     JOIN chat_groups g ON g.id = m.group_id
+     LEFT JOIN LATERAL (
+       SELECT body, hidden, created_at, sender_id FROM group_messages
+       WHERE group_id = g.id ORDER BY id DESC LIMIT 1
+     ) lm ON TRUE
+     LEFT JOIN users lu ON lu.id = lm.sender_id
+     WHERE m.user_id = $1
+     ORDER BY lm.created_at DESC NULLS LAST, g.id DESC`,
+    [meId]
+  );
+  res.json({
+    groups: rows.map(r => ({
+      id: r.id,
+      name: r.name,
+      owner_id: r.owner_id,
+      is_owner: r.owner_id === meId,
+      member_count: r.member_count,
+      last_body: r.last_hidden ? '' : (r.last_body || ''),
+      last_hidden: !!r.last_hidden,
+      last_at: r.last_at,
+      last_sender_id: r.last_sender_id,
+      last_sender_name: r.last_sender_name,
+      unread: r.unread || 0,
+      created_at: r.created_at,
+    })),
+  });
+});
+
+/* Create a group. The owner invites friends (mutual follows) only —
+   the same server-side rule as opening a 1-to-1 chat. */
+app.post('/api/groups', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const name = String((req.body && req.body.name) || '').trim();
+  if (!name) return res.status(400).json({ error: 'group name required' });
+  if (name.length > GROUP_NAME_MAX) {
+    return res.status(400).json({ error: 'group name too long' });
+  }
+  const rawIds = Array.isArray(req.body && req.body.memberIds) ? req.body.memberIds : [];
+  const memberIds = [...new Set(rawIds.map(Number))]
+    .filter(id => Number.isInteger(id) && id > 0 && id !== meId);
+  if (!memberIds.length) {
+    return res.status(400).json({ error: 'group_needs_members' });
+  }
+  if (memberIds.length + 1 > GROUP_MEMBER_MAX) {
+    return res.status(400).json({ error: 'group_member_limit' });
+  }
+  for (const uid of memberIds) {
+    const { rows } = await pool.query('SELECT id FROM users WHERE id = $1', [uid]);
+    if (!rows.length) return res.status(404).json({ error: 'user not found' });
+    if (!(await areFriends(meId, uid))) {
+      return res.status(403).json({ error: 'chat_friends_only' });
+    }
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      'INSERT INTO chat_groups (name, owner_id) VALUES ($1, $2) RETURNING id, name, owner_id, created_at',
+      [name, meId]
+    );
+    const group = rows[0];
+    await client.query(
+      'INSERT INTO chat_group_members (group_id, user_id) VALUES ($1, $2)',
+      [group.id, meId]
+    );
+    for (const uid of memberIds) {
+      await client.query(
+        'INSERT INTO chat_group_members (group_id, user_id) VALUES ($1, $2)',
+        [group.id, uid]
+      );
+    }
+    await client.query('COMMIT');
+    pushGroupUpdate(group.id, meId);
+    res.status(201).json({ group: { ...group, member_count: memberIds.length + 1 } });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+});
+
+/* Group detail: info, member list and history. Opening the group
+   marks everything as read by me (and tells the other members over WS
+   so their "read by N" counts can refresh). */
+app.get('/api/groups/:id', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  await markGroupRead(meId, groupId);
+  const { rows: members } = await pool.query(
+    `SELECT u.id, u.username, u.display_name, u.is_official, u.is_celebrity,
+            m.joined_at
+     FROM chat_group_members m JOIN users u ON u.id = m.user_id
+     WHERE m.group_id = $1
+     ORDER BY m.joined_at ASC, u.id ASC`,
+    [groupId]
+  );
+  const { rows } = await pool.query(
+    `${GROUP_MSG_SELECT} WHERE gm.group_id = $1 ORDER BY gm.id DESC LIMIT ${GROUP_HISTORY_LIMIT}`,
+    [groupId]
+  );
+  pushGroupRead(groupId, meId);
+  res.json({
+    group: {
+      id: groupId,
+      name: membership.name,
+      owner_id: membership.owner_id,
+      is_owner: membership.owner_id === meId,
+      created_at: membership.created_at,
+      member_count: members.length,
+    },
+    members,
+    messages: rows.reverse().map(groupMessageJson),
+  });
+});
+
+/* Send a message to a group I belong to. Pushed live to every other
+   online member; the sender gets the stored row in the response. */
+app.post('/api/groups/:id/messages', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  const body = String((req.body && req.body.body) || '').trim();
+  if (!body) return res.status(400).json({ error: 'empty message' });
+  if (body.length > CHAT_BODY_MAX) {
+    return res.status(400).json({ error: 'message too long' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO group_messages (group_id, sender_id, body)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [groupId, meId, body]
+  );
+  const { rows: full } = await pool.query(
+    `${GROUP_MSG_SELECT} WHERE gm.id = $1`, [rows[0].id]
+  );
+  const message = groupMessageJson(full[0]);
+  await markGroupRead(meId, groupId);
+  const memberIds = await groupMemberIds(groupId);
+  for (const uid of memberIds) {
+    if (uid === meId) continue;
+    sendToUser(uid, {
+      type: 'group-chat',
+      group: { id: groupId, name: membership.name },
+      message,
+      fromName: req.user.display_name,
+    });
+  }
+  res.status(201).json({ message });
+});
+
+/* Mark the group as read without fetching the history (used when a
+   message arrives over WS while the group is open). */
+app.post('/api/groups/:id/read', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  await markGroupRead(meId, groupId);
+  pushGroupRead(groupId, meId);
+  res.json({ ok: true });
+});
+
+/* Rename — owner only. */
+app.patch('/api/groups/:id', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  if (membership.owner_id !== meId) {
+    return res.status(403).json({ error: 'group_owner_only' });
+  }
+  const name = String((req.body && req.body.name) || '').trim();
+  if (!name) return res.status(400).json({ error: 'group name required' });
+  if (name.length > GROUP_NAME_MAX) {
+    return res.status(400).json({ error: 'group name too long' });
+  }
+  await pool.query('UPDATE chat_groups SET name = $1 WHERE id = $2', [name, groupId]);
+  pushGroupUpdate(groupId, meId);
+  res.json({ ok: true, name });
+});
+
+/* Add a member: any current member may invite their own friends. */
+app.post('/api/groups/:id/members', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  const userId = Number(req.body && req.body.userId);
+  if (!Number.isInteger(userId) || userId <= 0 || userId === meId) {
+    return res.status(400).json({ error: 'invalid user' });
+  }
+  const { rows: users } = await pool.query('SELECT id FROM users WHERE id = $1', [userId]);
+  if (!users.length) return res.status(404).json({ error: 'user not found' });
+  if (!(await areFriends(meId, userId))) {
+    return res.status(403).json({ error: 'chat_friends_only' });
+  }
+  const { rows: count } = await pool.query(
+    'SELECT COUNT(*)::int AS n FROM chat_group_members WHERE group_id = $1', [groupId]
+  );
+  if (count[0].n >= GROUP_MEMBER_MAX) {
+    return res.status(400).json({ error: 'group_member_limit' });
+  }
+  await pool.query(
+    `INSERT INTO chat_group_members (group_id, user_id) VALUES ($1, $2)
+     ON CONFLICT (group_id, user_id) DO NOTHING`,
+    [groupId, userId]
+  );
+  pushGroupUpdate(groupId, meId);
+  res.json({ ok: true });
+});
+
+/* Remove a member — owner only, and the owner cannot be removed here
+   (the owner leaves via /leave, which hands ownership over). */
+app.delete('/api/groups/:id/members/:userId', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  if (membership.owner_id !== meId) {
+    return res.status(403).json({ error: 'group_owner_only' });
+  }
+  const userId = Number(req.params.userId);
+  if (!Number.isInteger(userId) || userId <= 0 || userId === membership.owner_id) {
+    return res.status(400).json({ error: 'invalid user' });
+  }
+  const { rowCount } = await pool.query(
+    'DELETE FROM chat_group_members WHERE group_id = $1 AND user_id = $2',
+    [groupId, userId]
+  );
+  if (!rowCount) return res.status(404).json({ error: 'member not found' });
+  sendToUser(userId, { type: 'group-update', groupId });
+  pushGroupUpdate(groupId, meId);
+  res.json({ ok: true });
+});
+
+/* Leave a group. If the owner leaves, ownership passes to the
+   longest-standing remaining member; the last member out deletes the
+   group (and, by cascade, its messages). */
+app.post('/api/groups/:id/leave', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  const wasOwner = membership.owner_id === meId;
+  await pool.query(
+    'DELETE FROM chat_group_members WHERE group_id = $1 AND user_id = $2',
+    [groupId, meId]
+  );
+  const { rows: rest } = await pool.query(
+    `SELECT user_id FROM chat_group_members WHERE group_id = $1
+     ORDER BY joined_at ASC, user_id ASC`,
+    [groupId]
+  );
+  if (!rest.length) {
+    await pool.query('DELETE FROM chat_groups WHERE id = $1', [groupId]);
+  } else if (wasOwner) {
+    await pool.query(
+      'UPDATE chat_groups SET owner_id = $1 WHERE id = $2',
+      [rest[0].user_id, groupId]
+    );
+    pushGroupUpdate(groupId, meId);
+  }
+  res.json({ ok: true });
+});
+
+/* Report one group message: same graduated flow as post and stream
+   reports, stored in group_message_reports. Members only, and never
+   against your own message. */
+app.post('/api/groups/:id/messages/:messageId/report', authRequired, async (req, res) => {
+  const meId = req.user.id;
+  const groupId = Number(req.params.id);
+  const messageId = Number(req.params.messageId);
+  const membership = await groupMembership(meId, groupId);
+  if (!membership) return res.status(404).json({ error: 'group not found' });
+  const { reason } = req.body || {};
+  if (!reason) return res.status(400).json({ error: 'reason required' });
+  const { rows } = await pool.query(
+    'SELECT id, sender_id FROM group_messages WHERE id = $1 AND group_id = $2',
+    [messageId, groupId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'message not found' });
+  if (rows[0].sender_id === meId) {
+    return res.status(400).json({ error: 'cannot report your own message' });
+  }
+  const { rows: r } = await pool.query(
+    'INSERT INTO group_message_reports (message_id, reporter_id, reason) VALUES ($1, $2, $3) RETURNING id, status',
+    [messageId, meId, String(reason).slice(0, 300)]
+  );
+  res.status(201).json({ report: r[0] });
+});
+
+app.get('/api/admin/group-reports', authRequired, adminRequired, async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.id, r.reason, r.status, r.created_at, r.message_id,
+            gm.body AS message_body, gm.hidden AS message_hidden,
+            g.id AS group_id, g.name AS group_name,
+            u.username AS sender_username, u.display_name AS sender_name
+     FROM group_message_reports r
+     JOIN group_messages gm ON gm.id = r.message_id
+     JOIN chat_groups g ON g.id = gm.group_id
+     JOIN users u ON u.id = gm.sender_id
+     WHERE r.status = 'pending' ORDER BY r.created_at ASC LIMIT 100`
+  );
+  res.json({ reports: rows });
+});
+
+// Warn the sender of a reported group message. The account stays
+// fully active — warnings are the whole of the first step.
+app.post('/api/admin/warn-group-message', authRequired, adminRequired, async (req, res) => {
+  const { reportId, message } = req.body || {};
+  const { rows } = await pool.query(
+    `SELECT r.id, gm.sender_id FROM group_message_reports r
+     JOIN group_messages gm ON gm.id = r.message_id WHERE r.id = $1`,
+    [reportId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'report not found' });
+  await pool.query(
+    'INSERT INTO warnings (user_id, post_id, message, issued_by) VALUES ($1, NULL, $2, $3)',
+    [rows[0].sender_id, String(message || 'コミュニティルールへの配慮をお願いします。').slice(0, 500), req.user.id]
+  );
+  await pool.query("UPDATE group_message_reports SET status = 'warned' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
+// Hide ONE group message, and only when it is illegal content (same
+// server-side reason check as hide-post / hide-stream).
+app.post('/api/admin/hide-group-message', authRequired, adminRequired, async (req, res) => {
+  const { reportId, reason } = req.body || {};
+  if (!reason || !String(reason).startsWith('illegal:')) {
+    return res.status(400).json({
+      error: 'messages may only be hidden as illegal content; reason must start with "illegal:"',
+    });
+  }
+  const { rows } = await pool.query(
+    'SELECT message_id FROM group_message_reports WHERE id = $1', [reportId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'report not found' });
+  await pool.query(
+    'UPDATE group_messages SET hidden = TRUE, hidden_reason = $1 WHERE id = $2',
+    [String(reason), rows[0].message_id]
+  );
+  await pool.query("UPDATE group_message_reports SET status = 'hidden' WHERE id = $1", [reportId]);
+  const { rows: g } = await pool.query(
+    'SELECT group_id FROM group_messages WHERE id = $1', [rows[0].message_id]
+  );
+  if (g[0]) pushGroupUpdate(g[0].group_id, req.user.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/dismiss-group-report', authRequired, adminRequired, async (req, res) => {
+  const { reportId } = req.body || {};
+  await pool.query("UPDATE group_message_reports SET status = 'dismissed' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
 });
 
 /* Free 1-to-1 voice calls between friends. "Friends" means a mutual
