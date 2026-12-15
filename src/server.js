@@ -1398,6 +1398,143 @@ app.post('/api/admin/dismiss-report', authRequired, adminRequired, async (req, r
   res.json({ ok: true });
 });
 
+/* ---------------------------- live streaming ------------------------------
+   One broadcaster streams camera + microphone from their browser;
+   viewers watch in near-real time. WebRTC carries the media
+   peer-to-peer (host -> each viewer, a small mesh), exactly like the
+   voice calls: this server only keeps the catalogue rows, relays the
+   signaling over the existing WebSocket and counts viewers. There is
+   deliberately no TURN server (same trade-off as calls, stated in the
+   UI), so strict NATs may fail to connect. Moderation is the Loop
+   rule, unchanged: report -> warning -> hide the single stream
+   (illegal content only). Accounts are never frozen. The in-memory
+   room state and the signaling handlers live with the WebSocket code
+   below (liveRooms / endLiveStream / broadcastLiveUpdate). */
+
+const LIVE_TITLE_MAX = 100;
+
+app.post('/api/live', authRequired, async (req, res) => {
+  const title = String((req.body || {}).title || '').trim().slice(0, LIVE_TITLE_MAX);
+  if (!title) return res.status(400).json({ error: 'title required' });
+  // One live stream per user: starting a new one ends the previous.
+  const { rows: prev } = await pool.query(
+    "SELECT id FROM live_streams WHERE user_id = $1 AND status = 'live'", [req.user.id]
+  );
+  for (const p of prev) await endLiveStream(p.id, 'replaced');
+  const { rows } = await pool.query(
+    'INSERT INTO live_streams (user_id, title) VALUES ($1, $2) RETURNING *',
+    [req.user.id, title]
+  );
+  liveRooms.set(rows[0].id, { hostId: req.user.id, viewers: new Map() });
+  broadcastLiveUpdate();
+  res.status(201).json({ stream: liveStreamJson(rows[0]) });
+});
+
+app.get('/api/live', authOptional, async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT s.*, u.username AS host_username, u.display_name AS host_name,
+            u.is_official AS host_official, u.is_celebrity AS host_celebrity
+     FROM live_streams s JOIN users u ON u.id = s.user_id
+     WHERE s.status = 'live' AND s.hidden = FALSE
+     ORDER BY s.created_at DESC LIMIT 100`
+  );
+  res.json({ streams: rows.map(liveStreamJson) });
+});
+
+app.get('/api/live/:id', authOptional, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT s.*, u.username AS host_username, u.display_name AS host_name,
+            u.is_official AS host_official, u.is_celebrity AS host_celebrity
+     FROM live_streams s JOIN users u ON u.id = s.user_id WHERE s.id = $1`,
+    [Number(req.params.id)]
+  );
+  const s = rows[0];
+  if (!s) return res.status(404).json({ error: 'stream not found' });
+  const mine = req.user && req.user.id === s.user_id;
+  const admin = req.user && req.user.is_admin;
+  if (s.hidden && !mine && !admin) return res.status(404).json({ error: 'stream not found' });
+  res.json({ stream: liveStreamJson(s) });
+});
+
+app.post('/api/live/:id/end', authRequired, async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows } = await pool.query('SELECT * FROM live_streams WHERE id = $1', [id]);
+  const s = rows[0];
+  if (!s) return res.status(404).json({ error: 'stream not found' });
+  if (s.user_id !== req.user.id && !req.user.is_admin) {
+    return res.status(403).json({ error: 'only the host can end this stream' });
+  }
+  if (s.status === 'live') await endLiveStream(id, 'ended');
+  res.json({ ok: true });
+});
+
+/* Report a stream: same graduated flow as post reports, stored in
+   live_reports (reports.post_id must reference a post). */
+app.post('/api/live/:id/report', authRequired, async (req, res) => {
+  const { reason } = req.body || {};
+  if (!reason) return res.status(400).json({ error: 'reason required' });
+  const { rows } = await pool.query('SELECT id FROM live_streams WHERE id = $1', [Number(req.params.id)]);
+  if (!rows[0]) return res.status(404).json({ error: 'stream not found' });
+  const { rows: r } = await pool.query(
+    'INSERT INTO live_reports (stream_id, reporter_id, reason) VALUES ($1, $2, $3) RETURNING id, status',
+    [Number(req.params.id), req.user.id, String(reason).slice(0, 300)]
+  );
+  res.status(201).json({ report: r[0] });
+});
+
+app.get('/api/admin/live-reports', authRequired, adminRequired, async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.id, r.reason, r.status, r.created_at, r.stream_id,
+            s.title AS stream_title, s.hidden AS stream_hidden, s.status AS stream_status,
+            u.username AS host_username, u.display_name AS host_name
+     FROM live_reports r JOIN live_streams s ON s.id = r.stream_id JOIN users u ON u.id = s.user_id
+     WHERE r.status = 'pending' ORDER BY r.created_at ASC LIMIT 100`
+  );
+  res.json({ reports: rows });
+});
+
+// Warn the host of a reported stream. The account stays fully active.
+app.post('/api/admin/warn-stream', authRequired, adminRequired, async (req, res) => {
+  const { reportId, message } = req.body || {};
+  const { rows } = await pool.query(
+    'SELECT r.id, s.user_id FROM live_reports r JOIN live_streams s ON s.id = r.stream_id WHERE r.id = $1',
+    [reportId]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'report not found' });
+  await pool.query(
+    'INSERT INTO warnings (user_id, post_id, message, issued_by) VALUES ($1, NULL, $2, $3)',
+    [rows[0].user_id, String(message || 'コミュニティルールへの配慮をお願いします。').slice(0, 500), req.user.id]
+  );
+  await pool.query("UPDATE live_reports SET status = 'warned' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
+// Hide ONE stream, and only when it is illegal content (same rule and
+// same server-side reason check as hide-post). Hiding also ends it.
+app.post('/api/admin/hide-stream', authRequired, adminRequired, async (req, res) => {
+  const { reportId, reason } = req.body || {};
+  if (!reason || !String(reason).startsWith('illegal:')) {
+    return res.status(400).json({
+      error: 'streams may only be hidden as illegal content; reason must start with "illegal:"',
+    });
+  }
+  const { rows } = await pool.query('SELECT stream_id FROM live_reports WHERE id = $1', [reportId]);
+  if (!rows[0]) return res.status(404).json({ error: 'report not found' });
+  await pool.query(
+    'UPDATE live_streams SET hidden = TRUE, hidden_reason = $1 WHERE id = $2',
+    [String(reason), rows[0].stream_id]
+  );
+  await endLiveStream(rows[0].stream_id, 'hidden');
+  await pool.query("UPDATE live_reports SET status = 'hidden' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/dismiss-stream-report', authRequired, adminRequired, async (req, res) => {
+  const { reportId } = req.body || {};
+  await pool.query("UPDATE live_reports SET status = 'dismissed' WHERE id = $1", [reportId]);
+  res.json({ ok: true });
+});
+
 /* --------------------- voice calls (WebRTC signaling) -------------------- */
 /* ------------------------- direct chat (1-to-1) -------------------------
    LINE-style direct messages between friends (mutual follows), free of
@@ -1625,7 +1762,159 @@ function startCallLimitTimer(session) {
   if (session.timer.unref) session.timer.unref();
 }
 
+/* --------------------- live streaming room state ------------------------
+   streamId -> { hostId, viewers: Map<viewerId, true> }. The host is
+   not a "viewer"; every viewer holds one WebRTC peer connection
+   directly with the host (a small mesh), so the practical audience is
+   small groups — the honest minimal configuration without an SFU.
+   Viewer counts are kept here and mirrored into live_streams only as
+   the peak. */
+const liveRooms = new Map();
+
+function liveViewerCount(streamId) {
+  const room = liveRooms.get(streamId);
+  return room ? room.viewers.size : 0;
+}
+
+function liveStreamJson(row) {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    title: row.title,
+    status: row.status,
+    hidden: !!row.hidden,
+    peak_viewers: row.peak_viewers || 0,
+    viewer_count: row.status === 'live' ? liveViewerCount(row.id) : 0,
+    created_at: row.created_at,
+    ended_at: row.ended_at,
+    host_username: row.host_username,
+    host_name: row.host_name,
+    host_official: !!row.host_official,
+    host_celebrity: !!row.host_celebrity,
+  };
+}
+
+/* Tell every online client that the live catalogue changed, so open
+   live lists / "live now" strips can refresh themselves. */
+function broadcastLiveUpdate() {
+  for (const set of onlineUsers.values()) {
+    for (const ws of set) wsSend(ws, { type: 'live-update' });
+  }
+}
+
+function sendLiveViewerCount(streamId) {
+  const room = liveRooms.get(streamId);
+  if (!room) return;
+  const count = room.viewers.size;
+  const msg = { type: 'live-viewer-count', streamId, viewerCount: count };
+  sendToUser(room.hostId, msg);
+  for (const vid of room.viewers.keys()) sendToUser(vid, msg);
+  if (count > 0) {
+    pool.query(
+      'UPDATE live_streams SET peak_viewers = GREATEST(peak_viewers, $1) WHERE id = $2',
+      [count, streamId]
+    ).catch(() => {});
+  }
+}
+
+/* End a stream: flip the row, drop the room, tell the room members and
+   refresh everyone's live list. Safe to call on an already-ended
+   stream. `reason` is 'ended' | 'replaced' | 'hidden' | 'host-offline'. */
+async function endLiveStream(streamId, reason) {
+  const room = liveRooms.get(streamId);
+  liveRooms.delete(streamId);
+  try {
+    await pool.query(
+      "UPDATE live_streams SET status = 'ended', ended_at = now() WHERE id = $1 AND status = 'live'",
+      [streamId]
+    );
+  } catch (_e) { /* the room is gone either way */ }
+  if (room) {
+    const msg = { type: 'live-ended', streamId, reason };
+    sendToUser(room.hostId, msg);
+    for (const vid of room.viewers.keys()) sendToUser(vid, msg);
+  }
+  broadcastLiveUpdate();
+}
+
 const CALL_RELAY_TYPES = ['call-offer', 'call-answer', 'ice', 'call-reject', 'call-end', 'call-cancel'];
+const LIVE_TYPES = ['live-join', 'live-offer', 'live-answer', 'live-ice', 'live-leave'];
+
+/* Live signaling, relayed over the same WebSocket as calls. The
+   server only relays between the host of a live stream and viewers
+   who have joined its room — offers flow host -> viewer, answers
+   viewer -> host, ICE only between those two parties. */
+async function handleLiveSignal(user, msg) {
+  const streamId = Number(msg.streamId);
+  if (!streamId) return;
+
+  if (msg.type === 'live-join') {
+    let s = null;
+    try {
+      const { rows } = await pool.query('SELECT * FROM live_streams WHERE id = $1', [streamId]);
+      s = rows[0] || null;
+    } catch (_e) { s = null; }
+    if (!s || s.status !== 'live' || s.hidden || s.user_id === user.id) {
+      sendToUser(user.id, { type: 'live-ended', streamId, reason: 'unavailable' });
+      return;
+    }
+    if (!liveRooms.has(streamId)) {
+      liveRooms.set(streamId, { hostId: s.user_id, viewers: new Map() });
+    }
+    const room = liveRooms.get(streamId);
+    room.viewers.set(user.id, true);
+    sendToUser(user.id, {
+      type: 'live-joined', streamId, hostId: s.user_id, title: s.title,
+      viewerCount: room.viewers.size,
+    });
+    sendToUser(room.hostId, {
+      type: 'live-viewer-join', streamId, viewerId: user.id,
+      viewerName: user.display_name, viewerUsername: user.username,
+      viewerCount: room.viewers.size,
+    });
+    sendLiveViewerCount(streamId);
+    return;
+  }
+
+  const room = liveRooms.get(streamId);
+  if (!room) return;
+  const to = Number(msg.to);
+
+  if (msg.type === 'live-leave') {
+    if (room.viewers.delete(user.id)) {
+      sendToUser(room.hostId, {
+        type: 'live-viewer-leave', streamId, viewerId: user.id,
+        viewerCount: room.viewers.size,
+      });
+      sendLiveViewerCount(streamId);
+    }
+    return;
+  }
+
+  if (!to || to === user.id) return;
+  const iAmHost = room.hostId === user.id;
+  const iAmViewer = room.viewers.has(user.id);
+  if (!iAmHost && !iAmViewer) return;
+
+  if (msg.type === 'live-offer') {
+    // Offers only ever flow from the host to a joined viewer.
+    if (!iAmHost || !room.viewers.has(to)) return;
+  } else if (msg.type === 'live-answer') {
+    // Answers only ever flow from a joined viewer back to the host.
+    if (!iAmViewer || to !== room.hostId) return;
+  } else if (msg.type === 'live-ice') {
+    const counterpartOk = iAmHost ? room.viewers.has(to) : to === room.hostId;
+    if (!counterpartOk) return;
+  } else {
+    return;
+  }
+  sendToUser(to, {
+    ...msg,
+    from: user.id,
+    fromName: user.display_name,
+    fromUsername: user.username,
+  });
+}
 
 wss.on('connection', async (ws, req) => {
   let user = null;
@@ -1654,6 +1943,10 @@ wss.on('connection', async (ws, req) => {
   ws.on('message', async (data) => {
     let msg;
     try { msg = JSON.parse(data.toString()); } catch (_e) { return; }
+    if (msg && LIVE_TYPES.includes(msg.type)) {
+      await handleLiveSignal(user, msg);
+      return;
+    }
     if (!msg || !CALL_RELAY_TYPES.includes(msg.type)) return;
     const to = Number(msg.to);
     if (!to || to === user.id) return;
@@ -1727,6 +2020,20 @@ wss.on('connection', async (ws, req) => {
           sendToUser(peer, { type: 'call-end', reason: 'peer-offline', from: user.id });
         }
       }
+      // Live streaming cleanup, same "last connection" rule: drop the
+      // user from every room they were watching, and end any stream
+      // they host — the media comes from the host's browser, so a
+      // stream cannot outlive the host's connection.
+      for (const [sid, room] of [...liveRooms.entries()]) {
+        if (room.viewers.delete(user.id)) {
+          sendToUser(room.hostId, {
+            type: 'live-viewer-leave', streamId: sid, viewerId: user.id,
+            viewerCount: room.viewers.size,
+          });
+          sendLiveViewerCount(sid);
+        }
+        if (room.hostId === user.id) endLiveStream(sid, 'host-offline');
+      }
     }
     broadcastPresence();
   });
@@ -1740,7 +2047,12 @@ app.use((err, _req, res, _next) => {
 });
 
 migrate()
-  .then(() => {
+  .then(async () => {
+    // Streams live in the previous process have no signaling room or
+    // media source any more; close them out instead of listing ghosts.
+    await pool.query(
+      "UPDATE live_streams SET status = 'ended', ended_at = now() WHERE status = 'live'"
+    ).catch(() => {});
     server.listen(PORT, () => console.log(`Loop listening on :${PORT}`));
   })
   .catch((err) => {
