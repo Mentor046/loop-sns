@@ -215,6 +215,15 @@
   .chat-input textarea{min-height:44px;max-height:110px;flex:1}
   .chat-input .emoji-panel{background:#fff}
   .chat-wrap .emoji-panel{margin-top:.5rem}
+  /* Group chat: member panel, friend picker, per-message report link */
+  .chat-members{padding:.6rem .8rem;border-bottom:1px solid var(--line);background:#fff}
+  .gmember{display:flex;gap:.5rem;align-items:center;padding:.35rem 0}
+  .gmember .minfo{flex:1;min-width:0}
+  .gadd{display:flex;gap:.5rem;margin:.55rem 0}
+  .gadd select,.gadd input{flex:1;min-width:0}
+  .gpick{display:flex;gap:.5rem;align-items:center;padding:.35rem 0;cursor:pointer}
+  .creport{background:none;border:none;color:rgba(0,0,0,.45);cursor:pointer;font-size:.68rem;padding:0;text-decoration:underline}
+  .bubble.hidden-msg{background:#eee;color:#888;font-style:normal}
   /* Language menu (in the drawer footer) */
   .lang-wrap{position:relative}
   .lang-menu{position:absolute;bottom:calc(100% + .4rem);left:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:.3rem;min-width:190px;max-height:320px;overflow-y:auto;z-index:90}
@@ -613,6 +622,22 @@
         <p class="muted" data-i18n="chat_sub">友達同士（相互フォロー）のチャットは無料です。</p>
         <div id="chatList"></div>
       </div>
+      <div class="card" id="groupCard">
+        <div class="row"><h3 data-i18n="group_title">グループ</h3><div class="spacer"></div>
+          <button class="btn sub" id="groupCreateBtn" data-i18n="group_create">グループを作る</button></div>
+        <p class="muted" data-i18n="group_sub">友達とのグループチャットも無料です。</p>
+        <div id="groupCreateForm" class="hidden">
+          <input type="text" id="groupNameInput" maxlength="50" data-i18n-ph="group_name_ph" placeholder="グループ名">
+          <p class="muted" data-i18n="group_select_friends">誘う友達を選んでください</p>
+          <div id="groupFriendPicker"></div>
+          <div class="row" style="margin-top:.6rem">
+            <button class="btn" id="groupCreateSubmit" data-i18n="group_create">グループを作る</button>
+            <button class="btn sub" id="groupCreateCancel" data-i18n="cancel">キャンセル</button>
+          </div>
+          <div class="err" id="groupCreateErr"></div>
+        </div>
+        <div id="groupList"></div>
+      </div>
       <div class="card" id="chatFriendsCard">
         <h3 data-i18n="chat_friends">友達</h3>
         <div id="chatFriends"></div>
@@ -641,6 +666,40 @@
             <button class="btn" id="chatSendBtn" data-i18n="chat_send">送信</button>
           </div>
           <div class="err" id="chatErr"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- GROUP CHAT (multi-member conversation) -->
+    <div id="view-group" class="hidden">
+      <div class="card chat-card">
+        <div class="chat-top">
+          <button class="ghost" id="groupBackBtn">← <span data-i18n="chat_back">会話一覧へ戻る</span></button>
+          <div id="groupHead" style="min-width:0"></div>
+          <div class="spacer"></div>
+          <button class="ghost" id="groupMembersBtn">👥 <span data-i18n="group_members">メンバー</span></button>
+        </div>
+        <div class="chat-members hidden" id="groupMembersPanel">
+          <div id="groupMembersList"></div>
+          <div class="gadd">
+            <select id="groupAddSelect"></select>
+            <button class="btn sub" id="groupAddBtn" data-i18n="group_add">追加</button>
+          </div>
+          <div id="groupOwnerTools"></div>
+          <div class="row" style="margin-top:.5rem">
+            <button class="btn sub" id="groupLeaveBtn" data-i18n="group_leave">退出する</button>
+          </div>
+          <div class="err" id="groupMemberErr"></div>
+        </div>
+        <div class="chat-wrap theme-blue" id="groupWrap">
+          <div class="chat-msgs" id="groupMsgs"></div>
+          <div class="emoji-panel hidden" data-emoji-panel="groupBody"></div>
+          <div class="chat-input">
+            <button type="button" class="btn sub" data-emoji-btn="groupBody">😊 <span data-i18n="emoji_btn">絵文字</span></button>
+            <textarea id="groupBody" rows="1" maxlength="2000" data-i18n-ph="chat_ph" placeholder="メッセージを入力"></textarea>
+            <button class="btn" id="groupSendBtn" data-i18n="chat_send">送信</button>
+          </div>
+          <div class="err" id="groupErr"></div>
         </div>
       </div>
     </div>
@@ -852,6 +911,20 @@ const I18N = {
     chat_theme:'背景', chat_theme_blue:'青', chat_theme_pink:'ピンク',
     chat_friends_only:'チャットは友達同士（相互フォロー）で使えます', chat_start:'チャット',
     chat_unread:'未読', chat_today:'今日', chat_yesterday:'昨日',
+    group_title:'グループ', group_sub:'友達とのグループチャットも無料です。',
+    group_create:'グループを作る', group_name_ph:'グループ名',
+    group_no_groups:'まだグループがありません。友達とグループを作りましょう。',
+    group_select_friends:'誘う友達を選んでください',
+    group_members:'メンバー', group_members_unit:'人',
+    group_add_member:'メンバーを追加', group_add:'追加',
+    group_leave:'退出する', group_leave_confirm:'このグループから退出しますか？',
+    group_remove:'退出させる', group_owner:'作成者',
+    group_rename_ph:'グループ名を変更', group_apply:'変更',
+    group_msg_hidden:'このメッセージは運営により非表示にされました',
+    group_read_by:'既読', group_report_msg:'通報',
+    group_needs_members:'グループには、ほかに1人以上のメンバーが必要です',
+    group_owner_only:'この操作はグループの作成者だけができます',
+    group_limit:'グループの人数上限（100人）に達しています',
     add_poll:'投票を追加', add_option:'選択肢を追加', poll_option_ph:'選択肢',
     schedule_label:'予約投稿（任意）', scheduled:'予約中', votes_unit:'票',
     img_too_big:'画像は1枚5MBまでです', img_type:'対応形式は jpeg / png / gif / webp です',
@@ -945,6 +1018,20 @@ const I18N = {
     chat_theme:'Background', chat_theme_blue:'Blue', chat_theme_pink:'Pink',
     chat_friends_only:'Chat is for friends (mutual follows) only', chat_start:'Chat',
     chat_unread:'unread', chat_today:'Today', chat_yesterday:'Yesterday',
+    group_title:'Groups', group_sub:'Group chat with friends is free too.',
+    group_create:'Create a group', group_name_ph:'Group name',
+    group_no_groups:'No groups yet. Create one with your friends.',
+    group_select_friends:'Choose friends to invite',
+    group_members:'Members', group_members_unit:'members',
+    group_add_member:'Add a member', group_add:'Add',
+    group_leave:'Leave group', group_leave_confirm:'Leave this group?',
+    group_remove:'Remove', group_owner:'Owner',
+    group_rename_ph:'Rename the group', group_apply:'Apply',
+    group_msg_hidden:'This message was hidden by the moderators',
+    group_read_by:'Read by', group_report_msg:'Report',
+    group_needs_members:'A group needs at least one other member',
+    group_owner_only:'Only the group owner can do that',
+    group_limit:'This group has reached the member limit (100)',
     add_poll:'Add a poll', add_option:'Add an option', poll_option_ph:'Option',
     schedule_label:'Schedule this post (optional)', scheduled:'Scheduled', votes_unit:'votes',
     img_too_big:'Each image must be at most 5MB', img_type:'Supported formats: jpeg / png / gif / webp',
@@ -1058,6 +1145,7 @@ let currentTl = 'recommended';
 let currentPostId = null;
 let reportTargetId = null;
 let reportStreamId = null;   // set instead of reportTargetId when reporting a live stream
+let reportGroupMsg = null;   // { groupId, messageId } when reporting a group message
 const CATS = ['物販','アフィリエイト','占い・鑑定','競馬情報','デジタル商品','サービス','その他'];
 let plazaCat = '';
 /* Interest presets (kept in sync with INTEREST_CATEGORIES in src/server.js). */
@@ -1114,7 +1202,7 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(loc(), { month:'numeric', 
 let currentView = 'home';
 function show(view) {
   currentView = view;
-  ['home','free','special','videos','live','profile','post','plaza','plans','tracks','warnings','connections','discover','chats','chat'].forEach(v => {
+  ['home','free','special','videos','live','profile','post','plaza','plans','tracks','warnings','connections','discover','chats','chat','group'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('#drawerNav button[data-view]').forEach(b => {
@@ -1134,6 +1222,7 @@ function show(view) {
   if (view === 'discover') loadDiscRecommended();
   if (view === 'chats') loadChats();
   if (view === 'chat' && chatPartner) loadChatHistory(chatPartner.id);
+  if (view === 'group' && chatGroup) loadGroupHistory(chatGroup.id);
 }
 document.querySelectorAll('#drawerNav button[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 document.getElementById('myWarningsLink').addEventListener('click', (e) => { e.preventDefault(); if (!me) return openAuth('login'); show('warnings'); });
@@ -1321,7 +1410,7 @@ function bindPostEl(el) {
       }
       if (!me) return openAuth('login');
       try {
-        if (act === 'report') { reportTargetId = id; reportStreamId = null; document.getElementById('reportModal').classList.add('open'); return; }
+        if (act === 'report') { reportTargetId = id; reportStreamId = null; reportGroupMsg = null; document.getElementById('reportModal').classList.add('open'); return; }
         if (act === 'del') { await api('DELETE', '/api/posts/' + id); el.remove(); return; }
         const r = await api('POST', `/api/posts/${id}/${act}`);
         btn.classList.toggle('on', r.active);
@@ -2121,7 +2210,11 @@ document.getElementById('reportCancel').addEventListener('click', () => document
 document.getElementById('reportSubmit').addEventListener('click', async () => {
   const err = document.getElementById('reportErr'); err.textContent = '';
   try {
-    if (reportStreamId) {
+    if (reportGroupMsg) {
+      await api('POST', '/api/groups/' + reportGroupMsg.groupId + '/messages/' + reportGroupMsg.messageId + '/report',
+        { reason: document.getElementById('reportReason').value });
+      reportGroupMsg = null;
+    } else if (reportStreamId) {
       await api('POST', '/api/live/' + reportStreamId + '/report', { reason: document.getElementById('reportReason').value });
       reportStreamId = null;
     } else {
@@ -2663,6 +2756,9 @@ async function handleSignal(msg) {
   if (msg.type && msg.type.indexOf('live-') === 0) { onLiveSignal(msg); return; }
   if (msg.type === 'chat') { onChatSignal(msg); return; }
   if (msg.type === 'chat-read') { onChatReadSignal(msg); return; }
+  if (msg.type === 'group-chat') { onGroupChatSignal(msg); return; }
+  if (msg.type === 'group-read') { onGroupReadSignal(msg); return; }
+  if (msg.type === 'group-update') { onGroupUpdateSignal(msg); return; }
   if (msg.type === 'presence') {
     onlineSet = new Set(msg.online || []);
     refreshCallButtons();
@@ -3081,6 +3177,7 @@ document.getElementById('liveReportBtn').addEventListener('click', () => {
   if (!liveWatchingId) return;
   reportTargetId = null;
   reportStreamId = liveWatchingId;
+  reportGroupMsg = null;
   document.getElementById('reportReason').value = '';
   document.getElementById('reportErr').textContent = '';
   document.getElementById('reportModal').classList.add('open');
@@ -3107,6 +3204,11 @@ function applyChatTheme() {
   if (wrap) {
     wrap.classList.toggle('theme-pink', th === 'pink');
     wrap.classList.toggle('theme-blue', th === 'blue');
+  }
+  const gwrap = document.getElementById('groupWrap');
+  if (gwrap) {
+    gwrap.classList.toggle('theme-pink', th === 'pink');
+    gwrap.classList.toggle('theme-blue', th === 'blue');
   }
   document.querySelectorAll('[data-ctheme]').forEach(b =>
     b.classList.toggle('active', b.dataset.ctheme === th));
@@ -3203,6 +3305,7 @@ function renderChatList(data) {
 async function loadChats() {
   const box = document.getElementById('chatList');
   if (!me) { box.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  loadGroups();
   try { renderChatList(await api('GET', '/api/chats')); }
   catch (e) { box.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
@@ -3331,12 +3434,316 @@ function onChatReadSignal(msg) {
     document.querySelectorAll('#chatMsgs .cmsg.me .cread').forEach(el => { el.textContent = t('chat_read'); });
   }
 }
+/* ------------------------------ group chat ------------------------------ */
+/* Multi-member conversations between friends, free of charge. Same
+   shape as the 1-to-1 chat above: REST for history and sending, live
+   pushes over the call-signaling WebSocket ({type:'group-chat'}),
+   polling fallback while the socket is down. Read state is per
+   member, so my own messages show how many members have read them
+   ("既読 N"). Membership changes arrive as {type:'group-update'} and
+   reads as the quieter {type:'group-read'}. */
+let chatGroup = null;        // the open group {id, name, owner_id, is_owner, member_count}
+let groupMembers = [];       // member user rows of the open group
+let groupMessages = [];      // messages of the open group
+let groupLastDay = '';
+
+function groupErrText(e) {
+  if (e.message === 'chat_friends_only') return t('chat_friends_only');
+  if (e.message === 'group_needs_members') return t('group_needs_members');
+  if (e.message === 'group_owner_only') return t('group_owner_only');
+  if (e.message === 'group_member_limit') return t('group_limit');
+  return e.message;
+}
+
+function groupRowHtml(g) {
+  const who = g.last_sender_id && me && g.last_sender_id !== me.id && g.last_sender_name
+    ? esc(g.last_sender_name) + ': ' : '';
+  const prev = g.last_hidden ? t('group_msg_hidden') : who + esc(g.last_body || '');
+  return `<div class="chat-item" data-group-open="${g.id}">
+    ${avatarHtml({ display_name: g.name, username: 'group-' + g.id })}
+    <div class="cinfo">
+      <div class="phead"><span class="pname">${esc(g.name)}</span>
+      <span class="phandle">👥 ${g.member_count}</span></div>
+      <div class="cprev">${prev}</div>
+    </div>
+    <div>
+      <div class="ctime">${g.last_at ? chatTimeLabel(g.last_at) : ''}</div>
+      ${g.unread ? `<div style="text-align:right;margin-top:.25rem"><span class="chat-unread">${g.unread > 99 ? '99+' : g.unread}</span></div>` : ''}
+    </div>
+  </div>`;
+}
+function renderGroupList(groups) {
+  const box = document.getElementById('groupList');
+  if (!box) return;
+  box.innerHTML = groups.length ? groups.map(groupRowHtml).join('')
+    : `<p class="muted">${t('group_no_groups')}</p>`;
+  box.querySelectorAll('[data-group-open]').forEach(el =>
+    el.addEventListener('click', () => openGroup(Number(el.dataset.groupOpen))));
+}
+async function loadGroups() {
+  if (!me) return;
+  try {
+    const data = await api('GET', '/api/groups');
+    renderGroupList(data.groups);
+  } catch (e) { /* the group list is best-effort */ }
+}
+
+/* Create form: pick friends (mutual follows) to invite. */
+document.getElementById('groupCreateBtn').addEventListener('click', async () => {
+  const form = document.getElementById('groupCreateForm');
+  form.classList.toggle('hidden');
+  if (form.classList.contains('hidden')) return;
+  const picker = document.getElementById('groupFriendPicker');
+  picker.innerHTML = '<span class="muted">…</span>';
+  try {
+    const data = await api('GET', '/api/chats');
+    picker.innerHTML = data.friends.length ? data.friends.map(u => `
+      <label class="gpick">${avatarHtml(u, 'av-sm')}
+        <span style="flex:1;min-width:0"><span class="pname">${esc(u.display_name)}</span>
+        <span class="phandle">@${esc(u.username)}</span></span>
+        <input type="checkbox" data-group-pick="${u.id}"></label>`).join('')
+      : `<p class="muted">${t('chat_no_friends')}</p>`;
+  } catch (e) { picker.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+});
+document.getElementById('groupCreateCancel').addEventListener('click', () =>
+  document.getElementById('groupCreateForm').classList.add('hidden'));
+document.getElementById('groupCreateSubmit').addEventListener('click', async () => {
+  const err = document.getElementById('groupCreateErr'); err.textContent = '';
+  const name = document.getElementById('groupNameInput').value.trim();
+  const memberIds = [...document.querySelectorAll('[data-group-pick]:checked')]
+    .map(x => Number(x.dataset.groupPick));
+  try {
+    const r = await api('POST', '/api/groups', { name, memberIds });
+    document.getElementById('groupCreateForm').classList.add('hidden');
+    document.getElementById('groupNameInput').value = '';
+    await loadGroups();
+    openGroup(r.group.id);
+  } catch (e) { err.textContent = groupErrText(e); }
+});
+
+async function openGroup(groupId) {
+  if (!me) return openAuth('login');
+  chatGroup = { id: groupId };
+  groupMessages = [];
+  document.getElementById('groupMembersPanel').classList.add('hidden');
+  show('group'); // show() loads the history for chatGroup
+}
+function groupSenderOf(m) {
+  return { id: m.sender_id, display_name: m.sender_name, username: m.sender_username,
+    is_official: m.sender_official, is_celebrity: m.sender_celebrity };
+}
+function groupMsgHtml(m) {
+  const time = new Date(m.created_at).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
+  const mine = !!(me && m.sender_id === me.id);
+  const bubble = m.hidden
+    ? `<div class="bubble hidden-msg">${esc(t('group_msg_hidden'))}</div>`
+    : `<div class="bubble ${mine ? 'mine' : 'theirs'}">${esc(m.body)}</div>`;
+  if (mine) {
+    return `<div class="cmsg me" data-mid="${m.id}">
+      <div class="cmeta"><span class="cread">${m.read_count ? t('group_read_by') + ' ' + m.read_count : ''}</span><span>${time}</span></div>
+      ${bubble}
+    </div>`;
+  }
+  const s = groupSenderOf(m);
+  return `<div class="cmsg them" data-mid="${m.id}">
+    ${avatarHtml(s, 'av-sm')}
+    <div class="ccol">
+      <div class="cname">${esc(s.display_name)}</div>
+      <div class="crow">${bubble}<div class="cmeta"><span>${time}</span>
+      ${m.hidden ? '' : `<button type="button" class="creport" data-greport="${m.id}">${t('group_report_msg')}</button>`}</div></div>
+    </div>
+  </div>`;
+}
+function bindGroupMsgActions(root) {
+  root.querySelectorAll('[data-greport]').forEach(b => b.addEventListener('click', () => {
+    if (!chatGroup) return;
+    reportTargetId = null; reportStreamId = null;
+    reportGroupMsg = { groupId: chatGroup.id, messageId: Number(b.dataset.greport) };
+    document.getElementById('reportReason').value = '';
+    document.getElementById('reportErr').textContent = '';
+    document.getElementById('reportModal').classList.add('open');
+  }));
+}
+function renderGroupMessages(keepScroll) {
+  const box = document.getElementById('groupMsgs');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  let html = '';
+  let lastDay = '';
+  for (const m of groupMessages) {
+    const k = chatDayKey(m.created_at);
+    if (k !== lastDay) { html += chatDayDividerHtml(m); lastDay = k; }
+    html += groupMsgHtml(m);
+  }
+  groupLastDay = lastDay;
+  box.innerHTML = html;
+  bindGroupMsgActions(box);
+  if (!keepScroll || nearBottom) scrollGroupBottom();
+  else box.scrollTop = Math.min(box.scrollTop, box.scrollHeight);
+}
+function appendGroupMessage(m) {
+  if (groupMessages.some(x => x.id === m.id)) return;
+  groupMessages.push(m);
+  const box = document.getElementById('groupMsgs');
+  let html = '';
+  const k = chatDayKey(m.created_at);
+  if (k !== groupLastDay) { html += chatDayDividerHtml(m); groupLastDay = k; }
+  html += groupMsgHtml(m);
+  box.insertAdjacentHTML('beforeend', html);
+  bindGroupMsgActions(box);
+  scrollGroupBottom();
+}
+function scrollGroupBottom() {
+  const box = document.getElementById('groupMsgs');
+  box.scrollTop = box.scrollHeight;
+}
+function renderGroupHead() {
+  const head = document.getElementById('groupHead');
+  if (!chatGroup || !chatGroup.name) { head.innerHTML = ''; return; }
+  head.innerHTML = `<div class="phead"><span class="pname">${esc(chatGroup.name)}</span>
+    <span class="phandle">👥 ${chatGroup.member_count} ${t('group_members_unit')}</span></div>`;
+}
+function renderGroupMembers() {
+  if (!chatGroup) return;
+  const list = document.getElementById('groupMembersList');
+  const isOwner = chatGroup.owner_id === (me && me.id);
+  list.innerHTML = groupMembers.map(u => `<div class="gmember">
+    ${avatarHtml(u, 'av-sm')}
+    <div class="minfo"><span class="pname">${esc(u.display_name)}</span>
+    ${u.is_official ? `<span class="badge">${t('official')}</span>` : ''}${celebBadge(u)}
+    <span class="phandle">@${esc(u.username)}</span>
+    ${u.id === chatGroup.owner_id ? `<span class="badge">${t('group_owner')}</span>` : ''}</div>
+    ${isOwner && u.id !== me.id ? `<button class="btn sub" data-gremove="${u.id}">${t('group_remove')}</button>` : ''}
+  </div>`).join('');
+  list.querySelectorAll('[data-gremove]').forEach(b => b.addEventListener('click', async () => {
+    const err = document.getElementById('groupMemberErr'); err.textContent = '';
+    try {
+      await api('DELETE', '/api/groups/' + chatGroup.id + '/members/' + b.dataset.gremove);
+      loadGroupHistory(chatGroup.id, true);
+    } catch (e) { err.textContent = groupErrText(e); }
+  }));
+  /* Add-member select: my friends who are not in the group yet. */
+  const sel = document.getElementById('groupAddSelect');
+  const addBtn = document.getElementById('groupAddBtn');
+  api('GET', '/api/chats').then(data => {
+    const inGroup = new Set(groupMembers.map(u => u.id));
+    const addable = (data.friends || []).filter(u => !inGroup.has(u.id));
+    sel.innerHTML = addable.length
+      ? addable.map(u => `<option value="${u.id}">${esc(u.display_name)} (@${esc(u.username)})</option>`).join('')
+      : `<option value="">${esc(t('group_add_member'))}</option>`;
+    sel.disabled = !addable.length;
+    addBtn.disabled = !addable.length;
+  }).catch(() => {});
+  /* Owner tools: rename the group. */
+  const tools = document.getElementById('groupOwnerTools');
+  if (isOwner) {
+    tools.innerHTML = `<div class="gadd">
+      <input type="text" id="groupRenameInput" maxlength="50" placeholder="${esc(t('group_rename_ph'))}" value="${esc(chatGroup.name)}">
+      <button class="btn sub" id="groupRenameBtn">${t('group_apply')}</button></div>`;
+    document.getElementById('groupRenameBtn').addEventListener('click', async () => {
+      const err = document.getElementById('groupMemberErr'); err.textContent = '';
+      const name = document.getElementById('groupRenameInput').value.trim();
+      try {
+        await api('PATCH', '/api/groups/' + chatGroup.id, { name });
+        chatGroup.name = name; renderGroupHead();
+      } catch (e) { err.textContent = groupErrText(e); }
+    });
+  } else {
+    tools.innerHTML = '';
+  }
+}
+async function loadGroupHistory(groupId, quiet) {
+  try {
+    const r = await api('GET', '/api/groups/' + groupId);
+    chatGroup = r.group;
+    groupMembers = r.members;
+    renderGroupHead();
+    if (!document.getElementById('groupMembersPanel').classList.contains('hidden')) {
+      renderGroupMembers();
+    }
+    const changed = r.messages.length !== groupMessages.length
+      || (r.messages.length && groupMessages.length
+        && r.messages[r.messages.length - 1].id !== groupMessages[groupMessages.length - 1].id)
+      || r.messages.some((m, i) => groupMessages[i]
+        && (m.read_count !== groupMessages[i].read_count || m.hidden !== groupMessages[i].hidden));
+    groupMessages = r.messages;
+    if (!quiet || changed) renderGroupMessages(quiet);
+    refreshChatBadges();
+  } catch (e) {
+    if (!quiet) document.getElementById('groupErr').textContent = e.message;
+  }
+}
+async function sendGroup() {
+  const ta = document.getElementById('groupBody');
+  const err = document.getElementById('groupErr');
+  const body = ta.value.trim();
+  if (!body || !chatGroup) return;
+  err.textContent = '';
+  try {
+    const r = await api('POST', '/api/groups/' + chatGroup.id + '/messages', { body });
+    ta.value = '';
+    appendGroupMessage(r.message);
+    ta.focus();
+  } catch (e) { err.textContent = groupErrText(e); }
+}
+document.getElementById('groupSendBtn').addEventListener('click', sendGroup);
+document.getElementById('groupBackBtn').addEventListener('click', () => show('chats'));
+document.getElementById('groupBody').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendGroup(); }
+});
+document.getElementById('groupMembersBtn').addEventListener('click', () => {
+  const p = document.getElementById('groupMembersPanel');
+  p.classList.toggle('hidden');
+  if (!p.classList.contains('hidden')) renderGroupMembers();
+});
+document.getElementById('groupAddBtn').addEventListener('click', async () => {
+  const sel = document.getElementById('groupAddSelect');
+  const err = document.getElementById('groupMemberErr'); err.textContent = '';
+  if (!sel.value || !chatGroup) return;
+  try {
+    await api('POST', '/api/groups/' + chatGroup.id + '/members', { userId: Number(sel.value) });
+    loadGroupHistory(chatGroup.id, true);
+  } catch (e) { err.textContent = groupErrText(e); }
+});
+document.getElementById('groupLeaveBtn').addEventListener('click', async () => {
+  if (!chatGroup) return;
+  if (!confirm(t('group_leave_confirm'))) return;
+  try {
+    await api('POST', '/api/groups/' + chatGroup.id + '/leave');
+    chatGroup = null; groupMembers = []; groupMessages = [];
+    show('chats');
+  } catch (e) { document.getElementById('groupMemberErr').textContent = groupErrText(e); }
+});
+/* Live delivery: a message for the open group is appended and marked
+   read at once; anything else refreshes the badges and the list. */
+function onGroupChatSignal(msg) {
+  const m = msg.message;
+  if (m && currentView === 'group' && chatGroup && m.group_id === chatGroup.id) {
+    appendGroupMessage(m);
+    api('POST', '/api/groups/' + m.group_id + '/read').catch(() => {});
+  }
+  refreshChatBadges();
+  if (currentView === 'chats') loadGroups();
+}
+function onGroupReadSignal(msg) {
+  if (currentView === 'group' && chatGroup && msg.groupId === chatGroup.id) {
+    loadGroupHistory(chatGroup.id, true);
+  }
+}
+function onGroupUpdateSignal(msg) {
+  refreshChatBadges();
+  if (currentView === 'chats') loadGroups();
+  if (currentView === 'group' && chatGroup && msg.groupId === chatGroup.id) {
+    loadGroupHistory(chatGroup.id, true);
+  }
+}
+
 /* Fallback while the WebSocket is down: poll quietly. */
 setInterval(() => {
   if (!me) return;
   if (ws && ws.readyState === 1) return;
   refreshChatBadges();
   if (currentView === 'chat' && chatPartner) loadChatHistory(chatPartner.id, true);
+  else if (currentView === 'group' && chatGroup) loadGroupHistory(chatGroup.id, true);
   else if (currentView === 'chats') loadChats();
 }, 20000);
 
@@ -3417,7 +3824,7 @@ function buildEmojiPanel(taId) {
   ui.render();
   EMOJI_UI[taId] = ui;
 }
-['composeBody', 'boothBody', 'spBody', 'replyBody', 'chatBody'].forEach(buildEmojiPanel);
+['composeBody', 'boothBody', 'spBody', 'replyBody', 'chatBody', 'groupBody'].forEach(buildEmojiPanel);
 function closeEmojiPanels(except) {
   document.querySelectorAll('[data-emoji-panel]').forEach(p => { if (p !== except) p.classList.add('hidden'); });
 }
