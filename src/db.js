@@ -249,6 +249,57 @@ CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages (sender_id, recipient
 CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages (recipient_id, sender_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (recipient_id, read_at);
 
+-- Group chat: multi-member conversations built on the same principles
+-- as the 1-to-1 chat — free of charge, friends (mutual follows) are
+-- invited, and the no-freeze policy applies exactly as everywhere else.
+-- Read state is per member (last_read_message_id) instead of per
+-- message, so an "already read by N members" count can be derived.
+CREATE TABLE IF NOT EXISTS chat_groups (
+  id         SERIAL PRIMARY KEY,
+  name       TEXT NOT NULL,
+  owner_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS chat_group_members (
+  group_id             INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+  user_id              INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at            TIMESTAMPTZ DEFAULT now(),
+  last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, user_id)
+);
+
+-- A group message may be hidden ONLY when it is illegal content (same
+-- graduated moderation as posts and streams: report -> warning ->
+-- hide). Hiding replaces the body for every reader; the row stays so
+-- the conversation order and read markers remain intact.
+CREATE TABLE IF NOT EXISTS group_messages (
+  id            SERIAL PRIMARY KEY,
+  group_id      INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+  sender_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body          TEXT NOT NULL CHECK (char_length(body) <= 2000),
+  hidden        BOOLEAN DEFAULT FALSE,
+  hidden_reason TEXT,
+  created_at    TIMESTAMPTZ DEFAULT now()
+);
+
+-- Reports against a group message (the post-report flow cannot be
+-- reused because reports.post_id must reference a post). Same
+-- graduated statuses: pending -> warned / hidden / dismissed.
+-- Warnings themselves go into the shared warnings table.
+CREATE TABLE IF NOT EXISTS group_message_reports (
+  id          SERIAL PRIMARY KEY,
+  message_id  INTEGER NOT NULL REFERENCES group_messages(id) ON DELETE CASCADE,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason      TEXT NOT NULL,
+  status      TEXT DEFAULT 'pending' CHECK (status IN ('pending','warned','hidden','dismissed')),
+  created_at  TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_members_user ON chat_group_members (user_id, group_id);
+CREATE INDEX IF NOT EXISTS idx_group_messages_group ON group_messages (group_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_group_message_reports_status ON group_message_reports (status, created_at ASC);
+
 -- Live streaming (WebRTC, one broadcaster to many viewers). A stream
 -- row is created when the host goes live and flipped to 'ended' when
 -- the stream stops. The media itself never touches the server (it
