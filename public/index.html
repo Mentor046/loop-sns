@@ -561,6 +561,7 @@
         <div id="trkVideoChip" style="margin-top:.4rem"></div>
         <div class="thumbs" id="trkArtThumb"></div>
         <div class="muted" data-i18n="track_file_note">音声は20MBまで（mp3 / m4a / wav / ogg）／映像は50MBまで（mp4 / webm / mov）／ジャケットは1枚5MBまで（jpeg / png / gif / webp）。音声と映像はどちらか1つを登録します</div>
+        <p class="muted" data-i18n="track_music_rule" style="margin-top:.4rem">音楽作品（楽曲）として登録できるのは、あなた自身のオリジナル曲のみです。市販音源や、他者の楽曲を使った音源は登録できません。</p>
         <label class="muted" style="display:block;margin-top:.7rem"><input type="checkbox" id="trkConsent"> <span data-i18n="track_consent">この作品（楽曲・音声・映像）について、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します</span></label>
         <div class="row" style="margin-top:.6rem">
           <button class="btn" id="trkSubmit" data-i18n="track_submit">登録を申請する</button>
@@ -822,7 +823,7 @@
       <p class="muted" style="margin-top:.6rem"><a href="#" id="musicRegisterLink" data-i18n="register_my_track">自分の作品を登録する（クリエイター・著名人向け）</a></p>
     </div>
     <div id="musicFilePane" class="hidden">
-      <p class="muted" data-i18n="music_file_sub">自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。</p>
+      <p class="muted" data-i18n="music_file_sub">自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。アップロードできるのは、あなた自身のオリジナル曲だけです。市販音源や、市販の曲をBGMにした音源は付けられません。市販の曲は、公式の試聴プレビューや公式リンクを貼って共有できます。</p>
       <label class="btn sub" id="musicFileLabel" for="composeAudio" style="cursor:pointer">🎵 <span data-i18n="music_file_btn">ファイルを選ぶ</span></label>
     </div>
     <div class="err" id="musicErr"></div>
@@ -878,7 +879,7 @@ const I18N = {
     add_music:'音楽を追加', attach_note:'画像は最大4枚・1枚5MBまで／動画は1本・50MBまで（mp4 / webm / mov、画像とは同時不可）／音楽は1つ・10MBまで（mp3 / m4a / wav / ogg）',
     nav_tracks:'作品を登録', loop_library:'Loopライブラリ', track_unavailable:'この作品は現在利用できません',
     music_tab_library:'Loopライブラリ', music_tab_file:'ファイルを持ち込む', music_search_ph:'タイトル・アーティストで検索',
-    music_file_sub:'自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。',
+    music_file_sub:'自分の音源ファイルをアップロードして付けます（1つ・10MBまで、mp3 / m4a / wav / ogg）。アップロードできるのは、あなた自身のオリジナル曲だけです。市販音源や、市販の曲をBGMにした音源は付けられません。市販の曲は、公式の試聴プレビューや公式リンクを貼って共有できます。',
     music_file_btn:'ファイルを選ぶ', attach_track:'付ける', register_my_track:'自分の作品を登録する（クリエイター・著名人向け）',
     all_genres:'ジャンル：すべて', track_audio_too_big:'音声は20MBまでです', track_video_too_big:'映像は50MBまでです',
     cat_all:'すべて', cat_music:'楽曲', cat_voice:'ボイス・音声コンテンツ（応援メッセージ・テーマボイス等）',
@@ -894,6 +895,7 @@ const I18N = {
     track_audio_btn:'音声ファイルを選ぶ', track_video_btn:'映像ファイルを選ぶ', track_artwork_btn:'ジャケット画像（任意）',
     track_file_note:'音声は20MBまで（mp3 / m4a / wav / ogg）／映像は50MBまで（mp4 / webm / mov）／ジャケットは1枚5MBまで（jpeg / png / gif / webp）。音声と映像はどちらか1つを登録します',
     track_consent:'この作品（楽曲・音声・映像）について、投稿への添付とLoop内での再生・配信に必要な権利を持っており、その利用をLoopに許諾します',
+    track_music_rule:'音楽作品（楽曲）として登録できるのは、あなた自身のオリジナル曲のみです。市販音源や、他者の楽曲を使った音源は登録できません。',
     track_submit:'登録を申請する', my_tracks:'自分の登録作品', admin_tracks:'運営用：掲載管理',
     tracks_billing_note:'決済機能は近日公開です。現在は課金されません。申請後は運営の確認を経て掲載が始まります。',
     track_fee_fmt:'掲載料: 月額 ¥{fee}（プログラムごとの定額・作品数は無制限。両方のプログラムに登録する場合は、それぞれ月額料金がかかります）', pay_btn:'支払う', status_label:'状態',
@@ -985,7 +987,7 @@ const I18N = {
     add_music:'Add music', attach_note:'Images: up to 4, 5MB each / Video: 1 file, up to 50MB (mp4 / webm / mov, not together with images) / Music: 1 file, up to 10MB (mp3 / m4a / wav / ogg)',
     nav_tracks:'Register a work', loop_library:'Loop Library', track_unavailable:'This work is currently unavailable',
     music_tab_library:'Loop Library', music_tab_file:'Upload a file', music_search_ph:'Search by title or artist',
-    music_file_sub:'Upload your own audio file to attach it (1 file, up to 10MB, mp3 / m4a / wav / ogg).',
+    music_file_sub:'Upload your own audio file to attach it (1 file, up to 10MB, mp3 / m4a / wav / ogg). You can only upload your own original songs — commercially released recordings, and audio that uses commercial songs as background music, cannot be attached. To share a commercial song, post an official preview player or an official link.',
     music_file_btn:'Choose a file', attach_track:'Attach', register_my_track:'Register your own work (for creators & public figures)',
     all_genres:'All genres', track_audio_too_big:'Audio must be at most 20MB', track_video_too_big:'Video must be at most 50MB',
     cat_all:'All', cat_music:'Music', cat_voice:'Voice / audio content (cheering messages, theme voices, etc.)',
@@ -1001,6 +1003,7 @@ const I18N = {
     track_audio_btn:'Choose an audio file', track_video_btn:'Choose a video file', track_artwork_btn:'Artwork image (optional)',
     track_file_note:'Audio: up to 20MB (mp3 / m4a / wav / ogg) / Video: up to 50MB (mp4 / webm / mov) / Artwork: 1 image, up to 5MB (jpeg / png / gif / webp). Register either one audio or one video file.',
     track_consent:'I hold the rights needed to have this work (music, audio or video) attached to posts and played / streamed within Loop, and I grant Loop that use.',
+    track_music_rule:'Music works (songs) can be registered only if they are your own original songs. Commercially released recordings, and recordings that use someone else\'s music, cannot be registered.',
     track_submit:'Submit for listing', my_tracks:'Your registered works', admin_tracks:'Admin: listing management',
     tracks_billing_note:'Billing is coming soon — you will not be charged now. Listings start after an operator check.',
     track_fee_fmt:'Listing fee: ¥{fee} / month flat per program — unlimited works. Listing in both programs costs the fee for each.', pay_btn:'Pay', status_label:'Status',
