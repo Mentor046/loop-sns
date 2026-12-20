@@ -367,6 +367,53 @@ CREATE TABLE IF NOT EXISTS sales_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_sales_ledger_seller ON sales_ledger (seller_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sales_ledger_created ON sales_ledger (created_at DESC);
+
+-- Notifications (user decision, 2026-12-20 — the "come back" mechanism
+-- of the large platforms, in a basic form): a row is created when
+-- someone follows you, likes or reposts your post, or replies to your
+-- post, so the recipient has a reason to return. Read state lives on
+-- the row (read_at); the header shows an unread badge only — no push,
+-- no email, and nothing about the recipient is collected or sold.
+-- Toggling the action off (unlike / unfollow) removes the row again.
+-- The unique index keeps one row per (recipient, actor, type, post)
+-- event; follow events have post_id NULL, folded to 0 by COALESCE.
+CREATE TABLE IF NOT EXISTS notifications (
+  id         SERIAL PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type       TEXT NOT NULL CHECK (type IN ('like','repost','reply','follow')),
+  post_id    INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  read_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  CHECK (user_id <> actor_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_notifications_event
+  ON notifications (user_id, actor_id, type, COALESCE(post_id, 0));
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications (user_id, read_at);
+
+-- Ad slots (user decision, 2026-12-20 — the ad-slot mechanism of the
+-- large platforms): rows the OPERATOR manages (admin endpoints only)
+-- that the client interleaves into the home timelines and the
+-- discover feed at a fixed interval, always rendered with a visible
+-- "広告 / Ad" label. For now the slots carry only the operator's own
+-- products; no slots are sold to third parties and no reader data is
+-- collected for them. Seeded once at startup when the table is empty
+-- (see src/server.js).
+CREATE TABLE IF NOT EXISTS ads (
+  id         SERIAL PRIMARY KEY,
+  title      TEXT NOT NULL,
+  body       TEXT DEFAULT '',
+  link_url   TEXT,
+  price_text TEXT,
+  active     BOOLEAN NOT NULL DEFAULT TRUE,
+  sort       INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ads_active ON ads (active, sort, id);
 `;
 
 async function migrate() {
