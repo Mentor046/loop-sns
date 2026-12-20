@@ -1327,7 +1327,7 @@ const DEFAULT_ADS = [
 async function seedDefaultAds() {
   await pool.query(
     `INSERT INTO ads (title, body, link_url, price_text, sort)
-     SELECT v.title, v.body, v.link_url, v.price_text, v.sort
+     SELECT v.title, v.body, v.link_url, v.price_text, v.sort::int
      FROM (VALUES ($1,$2,$3,$4,$5),($6,$7,$8,$9,$10),($11,$12,$13,$14,$15),
                   ($16,$17,$18,$19,$20),($21,$22,$23,$24,$25),($26,$27,$28,$29,$30))
        AS v(title, body, link_url, price_text, sort)
