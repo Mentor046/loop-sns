@@ -178,6 +178,12 @@
   .trow audio{width:100%;margin-top:.3rem}
   /* Direct chat (LINE-style): conversation list + conversation screen */
   .chat-unread{background:var(--pink);color:#fff;font-size:.68rem;font-weight:800;border-radius:999px;min-width:19px;height:19px;display:inline-flex;align-items:center;justify-content:center;padding:0 .32rem;flex:none;line-height:1}
+  .adlabel{font-size:.68rem;border:1.5px solid var(--gold);color:var(--gold);border-radius:6px;padding:.05rem .4rem;font-weight:800;letter-spacing:.05em;flex:none}
+  .adcard{border:1.5px dashed var(--gold);background:#fffdf4}
+  .notifitem{display:flex;gap:.6rem;padding:.65rem .2rem;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
+  .notifitem.unread{background:#fff6e8}
+  .notifitem .ntext{flex:1;min-width:0}
+  .notifitem .nexcerpt{color:#666;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hbtn .chat-unread{margin-left:.15rem}
   .dnav .chat-unread{margin-left:auto}
   .chat-item{display:flex;gap:.6rem;align-items:center;padding:.65rem .25rem;border-bottom:1px solid var(--line);cursor:pointer;border-radius:8px}
@@ -255,6 +261,7 @@
     </div>
     <div class="logo" id="logoBtn">Loop</div>
     <div class="bar-right">
+      <button class="hbtn" id="notifBtn">🔔<span class="hlabel" data-i18n="nav_notif">通知</span><span class="chat-unread hidden" id="notifBadge">0</span></button>
       <button class="hbtn" id="chatBtn">✉️<span class="hlabel" data-i18n="nav_chat">チャット</span><span class="chat-unread hidden" id="chatBadge">0</span></button>
       <button class="hbtn" id="followersBtn">👥<span class="hlabel" data-i18n="followers">フォロワー</span></button>
       <button class="hbtn" id="searchBtn">🔍<span class="hlabel" data-i18n="friend_search">友達検索</span></button>
@@ -273,6 +280,7 @@
     <button data-view="videos">🎬 <span data-i18n="nav_videos">動画</span></button>
     <button data-view="live">📡 <span data-i18n="nav_live">ライブ配信</span></button>
     <button data-view="chats">✉️ <span data-i18n="nav_chat">チャット</span><span class="chat-unread hidden" id="drawerChatBadge">0</span></button>
+    <button data-view="notifs">🔔 <span data-i18n="nav_notif">通知</span><span class="chat-unread hidden" id="drawerNotifBadge">0</span></button>
     <button data-view="plaza">🏢 <span data-i18n="nav_plaza">ビジネス広場</span></button>
     <button data-view="plans">💎 <span data-i18n="nav_plans">料金案内</span></button>
     <button data-view="tracks">🎵 <span data-i18n="nav_tracks">作品を登録</span></button>
@@ -328,6 +336,7 @@
       </div>
       <div class="tabs" id="tlTabs">
         <button data-tl="recommended" class="active" data-i18n="tl_reco">おすすめ</button>
+        <button data-tl="discover" data-i18n="tl_discover">発見</button>
         <button data-tl="following" data-i18n="tl_follow">フォロー中</button>
         <button data-tl="pr" data-i18n="tl_pr">PR・商品</button>
         <button data-tl="latest" data-i18n="tl_latest">最新</button>
@@ -510,6 +519,23 @@
         </div>
         <div class="err" id="bizErr"></div>
       </div>
+      <div class="card hidden" id="adminAdCard">
+        <h3 data-i18n="admin_ads">運営用：広告枠管理</h3>
+        <p class="muted" data-i18n="admin_ads_sub">ホームと発見フィードに一定間隔で差し込まれる広告です。「広告」と明記して表示されます。今は運営の自社商品のみです。</p>
+        <div id="adminAdList"></div>
+        <input type="text" id="adTitle" maxlength="80" data-i18n-ph="ad_title_ph" placeholder="広告タイトル">
+        <div style="height:.5rem"></div>
+        <textarea id="adBody" maxlength="300" data-i18n-ph="ad_body_ph" placeholder="紹介文"></textarea>
+        <div style="height:.5rem"></div>
+        <div class="row">
+          <input type="url" id="adLink" data-i18n-ph="ad_link_ph" placeholder="リンク（https://…）" style="flex:2">
+          <input type="text" id="adPrice" maxlength="60" data-i18n-ph="ad_price_ph" placeholder="価格（例 $5）" style="flex:1">
+        </div>
+        <div class="row" style="margin-top:.6rem">
+          <button class="btn" id="adAdd" data-i18n="ad_add">広告を追加</button>
+        </div>
+        <div class="err" id="adErr"></div>
+      </div>
     </div>
 
     <!-- PRICING -->
@@ -582,6 +608,15 @@
         <h2 data-i18n="warnings_title">運営からのお知らせ</h2>
         <p class="muted" data-i18n="warnings_sub">Loopはアカウントを凍結しません。ルールに関する注意はここに届きます。</p>
         <div id="warningList"></div>
+      </div>
+    </div>
+
+    <!-- NOTIFICATIONS -->
+    <div id="view-notifs" class="hidden">
+      <div class="card">
+        <h2 data-i18n="notif_title">通知</h2>
+        <p class="muted" data-i18n="notif_sub">フォロー・いいね・リポスト・返信のお知らせです。</p>
+        <div id="notifList"></div>
       </div>
     </div>
 
@@ -950,6 +985,13 @@ const I18N = {
     compose_ph:'自由に書き込む', link_ph:'商品リンク（https://…）',
     price_ph:'価格（例 ¥1,000）', pr_label:'広告・PR投稿', post_btn:'投稿する',
     tl_reco:'おすすめ', tl_follow:'フォロー中', tl_pr:'PR・商品', tl_latest:'最新', tl_saved:'保存済み',
+    tl_discover:'発見', ad_label:'広告', nav_notif:'通知',
+    notif_title:'通知', notif_sub:'フォロー・いいね・リポスト・返信のお知らせです。', notif_empty:'通知はまだありません',
+    notif_like:'{name}さんがあなたの投稿にいいねしました', notif_repost:'{name}さんがあなたの投稿をリポストしました',
+    notif_reply:'{name}さんがあなたの投稿に返信しました', notif_follow:'{name}さんがあなたをフォローしました',
+    admin_ads:'運営用：広告枠管理', admin_ads_sub:'ホームと発見フィードに一定間隔で差し込まれる広告です。「広告」と明記して表示されます。今は運営の自社商品のみです。',
+    ad_title_ph:'広告タイトル', ad_body_ph:'紹介文', ad_link_ph:'リンク（https://…）', ad_price_ph:'価格（例 $5）', ad_add:'広告を追加',
+    ad_active:'表示中', ad_inactive:'停止中',
     replies:'返信', reply_ph:'返信を書く', reply_btn:'返信する',
     plaza_title:'ビジネス広場', plaza_sub:'自分のビジネスを登録して、投稿と一緒に見つけてもらう場所です。',
     biz_pr:'ビジネスのPR投稿', biz_form:'自分のビジネスを登録・編集', biz_name_ph:'店舗名・屋号',
@@ -1060,6 +1102,13 @@ const I18N = {
     compose_ph:'Write freely', link_ph:'Product link (https://…)',
     price_ph:'Price (e.g. ¥1,000)', pr_label:'Ad / PR post', post_btn:'Post',
     tl_reco:'Recommended', tl_follow:'Following', tl_pr:'PR & Products', tl_latest:'Latest', tl_saved:'Saved',
+    tl_discover:'Discover', ad_label:'Ad', nav_notif:'Notifications',
+    notif_title:'Notifications', notif_sub:'Follows, likes, reposts and replies.', notif_empty:'No notifications yet',
+    notif_like:'{name} liked your post', notif_repost:'{name} reposted your post',
+    notif_reply:'{name} replied to your post', notif_follow:'{name} followed you',
+    admin_ads:'Admin: ad slots', admin_ads_sub:'Ads interleaved into Home and the Discover feed at a fixed interval, always labeled as ads. Currently only the operator\u2019s own products.',
+    ad_title_ph:'Ad title', ad_body_ph:'Description', ad_link_ph:'Link (https://…)', ad_price_ph:'Price (e.g. $5)', ad_add:'Add ad',
+    ad_active:'Active', ad_inactive:'Paused',
     replies:'Replies', reply_ph:'Write a reply', reply_btn:'Reply',
     plaza_title:'Business Plaza', plaza_sub:'Register your business so people find it together with your posts.',
     biz_pr:'Business PR posts', biz_form:'Register / edit your business', biz_name_ph:'Business name',
@@ -1206,14 +1255,14 @@ const fmtTime = (iso) => new Date(iso).toLocaleString(loc(), { month:'numeric', 
 let currentView = 'home';
 function show(view) {
   currentView = view;
-  ['home','free','special','videos','live','profile','post','plaza','plans','tracks','warnings','connections','discover','chats','chat','group'].forEach(v => {
+  ['home','free','special','videos','live','profile','post','plaza','plans','tracks','warnings','notifs','connections','discover','chats','chat','group'].forEach(v => {
     document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
   });
   document.querySelectorAll('#drawerNav button[data-view]').forEach(b => {
     b.classList.toggle('active', b.dataset.view === view);
   });
   closeDrawer();
-  if (view === 'home') loadTimeline(currentTl);
+  if (view === 'home') { loadTimeline(currentTl); refreshNotifBadge(); }
   if (view === 'free') loadBooth();
   if (view === 'special') loadSpecial();
   if (view === 'videos') loadVideos();
@@ -1222,6 +1271,7 @@ function show(view) {
   if (view === 'plans') loadPlans();
   if (view === 'tracks') loadTracksView();
   if (view === 'warnings') loadWarnings();
+  if (view === 'notifs') loadNotifications();
   if (view === 'connections') loadConnections();
   if (view === 'discover') loadDiscRecommended();
   if (view === 'chats') loadChats();
@@ -1256,6 +1306,10 @@ document.getElementById('chatBtn').addEventListener('click', () => {
   if (!me) return openAuth('login');
   show('chats');
 });
+document.getElementById('notifBtn').addEventListener('click', () => {
+  if (!me) return openAuth('login');
+  show('notifs');
+});
 document.getElementById('drawerProfileBtn').addEventListener('click', () => {
   if (!me) return openAuth('login');
   openProfile(me.username);
@@ -1271,7 +1325,7 @@ document.getElementById('drawerLogout').addEventListener('click', async () => {
   token = ''; me = null;
   localStorage.removeItem('loop_token'); localStorage.removeItem('loop_user');
   disconnectWs();
-  chatPartner = null; chatMessages = []; updateChatBadges(0);
+  chatPartner = null; chatMessages = []; updateChatBadges(0); updateNotifBadges(0);
   renderAuth(); show('home');
 });
 function renderHeader() {
@@ -1422,6 +1476,68 @@ function bindPostEl(el) {
       } catch (e) { alert(e.message); }
     }));
 }
+/* ------------------------------ ad slots -------------------------------- */
+/* Operator-managed ads (GET /api/ads), interleaved into the home
+   timelines and the discover feed after every 6th item, cycling
+   through the list. Every ad card carries a visible 広告 / Ad label.
+   Nothing about the reader is tracked — the ads are the same for
+   everyone. */
+let adsCache = null;
+async function getAds() {
+  if (adsCache) return adsCache;
+  try { const d = await api('GET', '/api/ads'); adsCache = d.ads || []; }
+  catch (e) { adsCache = []; }
+  return adsCache;
+}
+function adHtml(ad) {
+  return `<div class="post adcard">
+    <div class="phead"><span class="adlabel">${esc(t('ad_label'))}</span><strong>${esc(ad.title)}</strong></div>
+    ${ad.body ? `<div class="pbody">${esc(ad.body)}</div>` : ''}
+    ${ad.link_url ? `<a class="plink" href="${esc(ad.link_url)}" target="_blank" rel="noopener">${ad.price_text ? `<span class="price">${esc(ad.price_text)}</span> ・ ` : ''}${esc(ad.link_url)}</a>` : (ad.price_text ? `<div class="price">${esc(ad.price_text)}</div>` : '')}
+  </div>`;
+}
+function interleaveAds(htmlList, ads) {
+  if (!ads || !ads.length) return htmlList.join('');
+  const out = [];
+  htmlList.forEach((h, i) => {
+    out.push(h);
+    if ((i + 1) % 6 === 0) out.push(adHtml(ads[Math.floor(i / 6) % ads.length]));
+  });
+  return out.join('');
+}
+
+/* A Business Plaza listing as a card (shared by the plaza view and
+   the discover feed). */
+function bizCardHtml(b) {
+  return `<div class="post">
+    <div class="phead"><span class="pname" data-user="${esc(b.username)}" style="cursor:pointer">${esc(b.name)}</span>
+    <span class="bizchip">${esc(b.category)}</span>
+    <span class="phandle">@${esc(b.username)}</span></div>
+    <div class="pbody">${esc(b.intro || '')}</div>
+    ${b.shop_url ? `<a class="plink" href="${esc(b.shop_url)}" target="_blank" rel="noopener">${t('shop')} ・ ${esc(b.shop_url)}</a>` : ''}
+  </div>`;
+}
+/* A works-catalog entry as a card for the discover feed, with the
+   same player the library picker uses. */
+function trackCardHtml(tr) {
+  const art = tr.artwork_url ? `<img src="${esc(tr.artwork_url)}" alt="" loading="lazy">` : '';
+  const player = tr.media_kind === 'video'
+    ? `<video controls playsinline preload="metadata" src="${esc(tr.stream_url)}"></video>`
+    : `<audio controls preload="metadata" src="${esc(tr.stream_url)}"></audio>`;
+  return `<div class="post"><div class="mcard">${art}<div class="minfo">
+    <div><span class="libbadge">${t('loop_library')}</span> <span class="catbadge">${catLabel(tr.category)}</span></div>
+    <div class="mtitle">${esc(tr.title)}</div>
+    <div class="muted"><span class="pname" data-user="${esc(tr.owner_username)}" style="cursor:pointer">${esc(tr.artist)}</span>${tr.owner_is_celebrity ? ' ' + celebBadge({ is_celebrity: true }) : ''}</div>
+    ${player}
+  </div></div></div>`;
+}
+function discoverItemHtml(item) {
+  if (item.kind === 'post') return postHtml(item.post);
+  if (item.kind === 'business') return bizCardHtml(item.business);
+  if (item.kind === 'track') return trackCardHtml(item.track);
+  return '';
+}
+
 async function loadTimeline(kind) {
   currentTl = kind;
   document.querySelectorAll('#tlTabs button').forEach(b => b.classList.toggle('active', b.dataset.tl === kind));
@@ -1429,8 +1545,14 @@ async function loadTimeline(kind) {
   feed.innerHTML = '<span class="muted">…</span>';
   refreshLiveStrips();
   try {
-    const data = kind === 'saved' ? await api('GET', '/api/saved') : await api('GET', '/api/timeline/' + kind);
-    feed.innerHTML = data.posts.length ? data.posts.map(postHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    const ads = await getAds();
+    if (kind === 'discover') {
+      const data = await api('GET', '/api/discover');
+      feed.innerHTML = data.items.length ? interleaveAds(data.items.map(discoverItemHtml), ads) : `<span class="muted">${t('no_posts')}</span>`;
+    } else {
+      const data = kind === 'saved' ? await api('GET', '/api/saved') : await api('GET', '/api/timeline/' + kind);
+      feed.innerHTML = data.posts.length ? interleaveAds(data.posts.map(postHtml), ads) : `<span class="muted">${t('no_posts')}</span>`;
+    }
     bindPosts(feed);
   } catch (e) {
     feed.innerHTML = `<span class="err">${esc(e.message === 'login required' ? t('need_login') : e.message)}</span>`;
@@ -2060,6 +2182,7 @@ document.getElementById('replyBtn').addEventListener('click', async () => {
 /* -------------------------------- plaza --------------------------------- */
 async function loadPlaza() {
   refreshLiveStrips();
+  loadAdminAds();
   const chips = document.getElementById('catChips');
   chips.innerHTML = [''].concat(CATS).map(c =>
     `<span class="chip ${plazaCat === c ? 'active' : ''}" data-cat="${esc(c)}">${c || t('cat_all')}</span>`).join('');
@@ -2067,14 +2190,7 @@ async function loadPlaza() {
   try {
     const data = await api('GET', '/api/plaza' + (plazaCat ? '?category=' + encodeURIComponent(plazaCat) : ''));
     const counts = {}; data.counts.forEach(c => counts[c.category] = c.n);
-    document.getElementById('bizList').innerHTML = data.businesses.length ? data.businesses.map(b => `
-      <div class="post">
-        <div class="phead"><span class="pname" data-user="${esc(b.username)}" style="cursor:pointer">${esc(b.name)}</span>
-        <span class="bizchip">${esc(b.category)}</span>
-        <span class="phandle">@${esc(b.username)}</span></div>
-        <div class="pbody">${esc(b.intro || '')}</div>
-        ${b.shop_url ? `<a class="plink" href="${esc(b.shop_url)}" target="_blank" rel="noopener">${t('shop')} ・ ${esc(b.shop_url)}</a>` : ''}
-      </div>`).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    document.getElementById('bizList').innerHTML = data.businesses.length ? data.businesses.map(bizCardHtml).join('') : `<span class="muted">${t('no_posts')}</span>`;
     document.getElementById('bizList').querySelectorAll('[data-user]').forEach(n =>
       n.addEventListener('click', () => openProfile(n.dataset.user)));
     const pp = document.getElementById('plazaPosts');
@@ -2124,6 +2240,94 @@ async function loadWarnings() {
     ? data.warnings.map(w => `<div class="warn">${esc(w.message)}<div class="muted">${fmtTime(w.created_at)}</div></div>`).join('')
     : `<span class="muted">${t('no_warnings')}</span>`;
 }
+
+/* ----------------------------- notifications ----------------------------- */
+function updateNotifBadges(n) {
+  const v = Number(n) || 0;
+  ['notifBadge', 'drawerNotifBadge'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = v > 99 ? '99+' : String(v);
+    el.classList.toggle('hidden', v <= 0);
+  });
+}
+async function refreshNotifBadge() {
+  if (!me) { updateNotifBadges(0); return; }
+  try {
+    const data = await api('GET', '/api/notifications');
+    updateNotifBadges(data.unread_count);
+  } catch (e) { /* badges are best-effort */ }
+}
+async function loadNotifications() {
+  const list = document.getElementById('notifList');
+  if (!me) { list.innerHTML = `<span class="muted">${t('need_login')}</span>`; return; }
+  try {
+    const data = await api('GET', '/api/notifications');
+    list.innerHTML = data.notifications.length ? data.notifications.map(n => `
+      <div class="notifitem ${n.read_at ? '' : 'unread'}" data-post="${n.post_id || ''}" data-user="${esc(n.actor_username)}">
+        ${avatarHtml({ username: n.actor_username, display_name: n.actor_name }, 'av-sm')}
+        <div class="ntext">
+          <div>${esc(t('notif_' + n.type).replace('{name}', n.actor_name))} ${n.actor_official ? `<span class="badge">${t('official')}</span>` : ''}${n.actor_celebrity ? celebBadge({ is_celebrity: true }) : ''}</div>
+          ${n.post_excerpt ? `<div class="nexcerpt">${esc(n.post_excerpt)}</div>` : ''}
+          <div class="muted">${fmtTime(n.created_at)}</div>
+        </div>
+      </div>`).join('') : `<span class="muted">${t('notif_empty')}</span>`;
+    list.querySelectorAll('.notifitem').forEach(el => el.addEventListener('click', () => {
+      if (el.dataset.post) openPost(el.dataset.post);
+      else if (el.dataset.user) openProfile(el.dataset.user);
+    }));
+    // Opening the list marks everything read and clears the badge.
+    await api('POST', '/api/notifications/read');
+    updateNotifBadges(0);
+  } catch (e) { list.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+/* ------------------------------- admin ads ------------------------------- */
+async function loadAdminAds() {
+  const card = document.getElementById('adminAdCard');
+  if (!card) return;
+  if (!me || !me.is_admin) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const box = document.getElementById('adminAdList');
+  try {
+    const data = await api('GET', '/api/admin/ads');
+    box.innerHTML = data.ads.length ? data.ads.map(a => `
+      <div class="post">
+        <div class="phead"><span class="adlabel">${esc(t('ad_label'))}</span><strong>${esc(a.title)}</strong>
+          <span class="muted">${a.active ? t('ad_active') : t('ad_inactive')}</span></div>
+        ${a.body ? `<div class="pbody">${esc(a.body)}</div>` : ''}
+        ${a.link_url ? `<a class="plink" href="${esc(a.link_url)}" target="_blank" rel="noopener">${a.price_text ? `<span class="price">${esc(a.price_text)}</span> ・ ` : ''}${esc(a.link_url)}</a>` : ''}
+        <div class="row" style="margin-top:.5rem">
+          <button class="btn sub" data-ad-toggle="${a.id}" data-on="${a.active ? '1' : ''}">${a.active ? t('ad_inactive') : t('ad_active')}</button>
+          <button class="btn sub" data-ad-del="${a.id}">✕</button>
+        </div>
+      </div>`).join('') : `<span class="muted">${t('no_posts')}</span>`;
+    box.querySelectorAll('[data-ad-toggle]').forEach(b => b.addEventListener('click', async () => {
+      await api('PATCH', '/api/admin/ads/' + b.dataset.adToggle, { active: !b.dataset.on });
+      adsCache = null; loadAdminAds();
+    }));
+    box.querySelectorAll('[data-ad-del]').forEach(b => b.addEventListener('click', async () => {
+      await api('DELETE', '/api/admin/ads/' + b.dataset.adDel);
+      adsCache = null; loadAdminAds();
+    }));
+  } catch (e) { box.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+document.getElementById('adAdd').addEventListener('click', async () => {
+  const err = document.getElementById('adErr'); err.textContent = '';
+  try {
+    await api('POST', '/api/admin/ads', {
+      title: document.getElementById('adTitle').value,
+      body: document.getElementById('adBody').value,
+      linkUrl: document.getElementById('adLink').value || undefined,
+      priceText: document.getElementById('adPrice').value || undefined,
+    });
+    document.getElementById('adTitle').value = '';
+    document.getElementById('adBody').value = '';
+    document.getElementById('adLink').value = '';
+    document.getElementById('adPrice').value = '';
+    adsCache = null; loadAdminAds();
+  } catch (e) { err.textContent = e.message; }
+});
 
 /* --------------------------- search & trends ---------------------------- */
 let searchTimer = null;
@@ -2190,7 +2394,7 @@ document.getElementById('authSubmit').addEventListener('click', async () => {
     localStorage.setItem('loop_token', token);
     localStorage.setItem('loop_user', JSON.stringify(me));
     document.getElementById('authModal').classList.remove('open');
-    renderAuth(); loadTimeline(currentTl);
+    renderAuth(); loadTimeline(currentTl); refreshNotifBadge();
   } catch (e) { err.textContent = e.message; }
 });
 function renderAuth() {
@@ -3849,7 +4053,7 @@ function setLang(code) {
   lang = code;
   localStorage.setItem('loop_lang', lang);
   langMenu.classList.add('hidden');
-  applyI18n(); loadTimeline(currentTl); loadTrends();
+  applyI18n(); loadTimeline(currentTl); loadTrends(); refreshNotifBadge();
   if (currentView === 'plans') loadPlans();
   if (currentView === 'discover') loadDiscRecommended();
 }
