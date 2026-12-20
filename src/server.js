@@ -19,8 +19,8 @@ const { pool, migrate } = require('./db');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-production';
-const POST_LIMIT = 500;        // characters for free accounts
-const POST_LIMIT_PAID = 2000;  // long-post allowance shown on the plans page (stub)
+const POST_LIMIT = 2000;       // characters per post — the same for everyone since 2026-12-20 (all features are free; there are no paid tiers)
+const POST_LIMIT_PAID = 2000;  // legacy name for the same limit, kept for the post validator below
 
 app.disable('x-powered-by');
 // The composers upload attachments as base64 JSON (a 50MB video is
@@ -1002,42 +1002,116 @@ app.delete('/api/business', authRequired, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* ------------------------------ subscriptions ----------------------------- */
-/* Payment is a stub until the Stripe account review completes.
-   No charge is made and no card is collected. */
+/* ------------------------- pricing (free model) ------------------------- */
+/* PRICING MODEL (user decision, 2026-12-20): Loop is a free venue.
+   The paid plan tiers (Plus / Premium / Super / Ultra) are ABOLISHED —
+   every feature is free for everyone, including the ones the tiers
+   used to gate (2,000-character posts, post editing, priority
+   display). The operator's only revenue is a commission: when a
+   product sells inside Loop (Business Plaza or the works catalog),
+   10% of the sale amount is the operator fee, charged to the seller.
 
+   Collection starts only when the payment feature goes live. While
+   payments are not connected, NOTHING is charged at all — not even
+   the commission — so Loop is completely free today, fees included.
+   No charge is made and no card is collected anywhere in this file.
+
+   The sales ledger further down is the preparation for collection:
+   every in-Loop sale can be recorded with its fee amount so the
+   totals are ready the day payments open. Recording never charges
+   anyone (rows stay in status 'recorded'). */
+
+const PRICING = {
+  model: 'free_with_sales_commission',
+  currency: 'JPY',
+  commissionRate: 0.10,
+  commissionAppliesTo: ['plaza', 'catalog'],
+  billing: 'not_started',
+};
+
+const ALL_FEATURES_JA = [
+  '投稿（最大2,000字）・投稿の編集・返信・いいね・リポスト・保存',
+  '友達サーチとおすすめユーザー、1対1チャット・グループチャット',
+  'フリーブース／専用ブースの利用、ライブ配信、友達同士の音声通話',
+  'ビジネス広場への登録',
+  '作品カタログへの登録・掲載',
+  '興味カテゴリ設定',
+];
+const ALL_FEATURES_EN = [
+  'Posts (up to 2,000 chars), post editing, replies, likes, reposts and saves',
+  'Friend search & recommended users, 1-to-1 chat and group chat',
+  'Free Booth / Special Booth, live streaming, voice calls between friends',
+  'Business Plaza listing',
+  'Works catalog registration and listing',
+  'Interest categories',
+];
+
+/* Kept for response compatibility: older clients render data.plans as
+   plan cards. There is exactly one entry now — the free model. */
 const PLANS = [
-  { id: 'free',    name: 'Free',    monthly: 0,     yearly: 0,
-    perks_ja: ['投稿・コメント（返信）・いいね・リポスト・保存', '友達サーチとおすすめユーザー',
-               'フリーブースの利用', 'ビジネス広場への登録', '興味カテゴリ設定'],
-    perks_en: ['Post, reply, like, repost and save', 'Friend search & recommended users',
-               'Free booth access', 'Business Plaza listing', 'Interest categories'],
-    note_ja: '認証バッジ、2,000字の長文投稿、返信の優先表示などは有料プランの特典です。',
-    note_en: 'Verified badge, 2,000-char long posts and reply boost are paid-plan perks.' },
-  { id: 'plus',    name: 'Plus',    monthly: 1580,  yearly: 15800,
-    perks_ja: ['認証バッジ', '投稿の編集', '2,000字の長文投稿', '広告が少なめ'],
-    perks_en: ['Verified badge', 'Post editing', '2,000-char long posts', 'Fewer ads'] },
-  { id: 'premium', name: 'Premium', monthly: 5280,  yearly: 52800,
-    perks_ja: ['Plusの全特典', '返信の優先表示', 'PR投稿の優先表示', '広告なし'],
-    perks_en: ['Everything in Plus', 'Reply boost', 'PR post priority', 'No ads'] },
-  { id: 'super',   name: 'Super',   monthly: 19800, yearly: 198000,
-    perks_ja: ['Premiumの全特典', 'AI機能 15倍', '優先サポート'],
-    perks_en: ['Everything in Premium', 'AI perks 15x', 'Priority support'] },
-  { id: 'ultra',   name: 'Ultra',   monthly: 40800, yearly: 408000,
-    perks_ja: ['Superの全特典', 'AI機能 50倍', '最優先表示'],
-    perks_en: ['Everything in Super', 'AI perks 50x', 'Top priority placement'] },
+  { id: 'free', name: 'Free', monthly: 0, yearly: 0,
+    perks_ja: ALL_FEATURES_JA,
+    perks_en: ALL_FEATURES_EN,
+    note_ja: '有料プランはありません。Loopの全機能が無料で使えます。',
+    note_en: 'There are no paid plans. Every Loop feature is free.' },
 ];
 
 app.get('/api/plans', (_req, res) => {
-  res.json({ plans: PLANS, billing: 'coming_soon', note: '決済機能は近日公開。現在は課金されません。' });
+  res.json({
+    model: PRICING.model,
+    billing: PRICING.billing,
+    commission: { rate: PRICING.commissionRate, applies_to: PRICING.commissionAppliesTo, currency: PRICING.currency },
+    plans: PLANS,
+    note: 'Loopの全機能は無料です。現在、料金・手数料は一切発生しません。手数料（Loop内で商品が売れた場合の販売額の10%）の徴収は、決済機能の開通後に始まります。',
+  });
 });
 
 app.post('/api/plans/:id/subscribe', authRequired, (_req, res) => {
-  res.status(503).json({ error: 'billing_coming_soon', message: '決済機能は近日公開です。課金は発生しません。' });
+  res.status(410).json({ error: 'paid_plans_discontinued', message: '有料プランは廃止されました。Loopの全機能は無料です。' });
+});
+
+/* ------------------------------ sales ledger ---------------------------- */
+/* Records one in-Loop sale and the operator fee that applies to it
+   (10% of the amount, rounded down to whole yen). This NEVER charges
+   anyone — it only writes the record (see the pricing comment above),
+   so the ledger is ready to drive collection the day payments open.
+   STRIPE INTEGRATION POINT: when payments go live, the checkout /
+   webhook flow calls recordSaleLedger for each completed sale and
+   then collects fee_amount_jpy from the seller. */
+async function recordSaleLedger({ sellerId, buyerId = null, source, itemRef = null, itemTitle = null, amountJpy }) {
+  const amount = Math.max(0, Math.floor(Number(amountJpy) || 0));
+  const fee = Math.floor(amount * PRICING.commissionRate);
+  const { rows } = await pool.query(
+    `INSERT INTO sales_ledger (seller_id, buyer_id, source, item_ref, item_title, amount_jpy, fee_rate, fee_amount_jpy)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    [sellerId, buyerId, source, itemRef, itemTitle, amount, PRICING.commissionRate, fee]
+  );
+  return rows[0];
+}
+
+/* Operator view of the ledger (records and totals). Read-only: there
+   is deliberately no endpoint that charges or collects anything. */
+app.get('/api/admin/sales-ledger', authRequired, adminRequired, async (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  const { rows } = await pool.query(
+    `SELECT sl.*, su.username AS seller_username, bu.username AS buyer_username
+     FROM sales_ledger sl
+     JOIN users su ON su.id = sl.seller_id
+     LEFT JOIN users bu ON bu.id = sl.buyer_id
+     ORDER BY sl.id DESC LIMIT $1`,
+    [limit]
+  );
+  const { rows: totals } = await pool.query(
+    `SELECT COUNT(*)::int AS sales_count,
+            COALESCE(SUM(amount_jpy), 0)::int AS total_amount_jpy,
+            COALESCE(SUM(fee_amount_jpy), 0)::int AS total_fee_jpy
+     FROM sales_ledger`
+  );
+  res.json({ entries: rows, totals: totals[0], commission_rate: PRICING.commissionRate, billing: PRICING.billing });
 });
 
 /* --------------------- creator works catalog (tracks) -------------------- */
-/* Paid listing for independent artists AND other creators and public
+/* Free listing for independent artists AND other creators and public
    figures (actors, film directors, comedians, entertainers, athletes,
    ...): they register their own works — songs, voice / audio content
    and video works (films, comedy sketches, performances, ...) — grant
@@ -1054,21 +1128,19 @@ app.post('/api/plans/:id/subscribe', authRequired, (_req, res) => {
    also accepted. Attachment, playback and the celebrity badge work
    the same in both programs.
 
-   LISTING FEE (user decision — change it here, this is the single
-   place): a flat ¥980 per program per month, for an unlimited number
-   of works (NOT per work). Listing in both programs costs the fee
-   twice (once per program).
-   STRIPE INTEGRATION POINT: billing is stubbed while the Stripe account
-   is under review, exactly like the subscriptions above. When Stripe is
-   connected, charge TRACK_LISTING.feeMonthlyJpy once per program per
-   registrant (the POST /api/tracks/:id/pay stub below is the current
-   connection point) and flip that program's tracks to 'active' from
-   the payment webhook;
-   until then tracks wait in 'pending_payment' and an admin can
-   activate them manually after checking (see the /api/admin/tracks
-   endpoints). No charge is made and no card is collected anywhere
-   yet. */
-const TRACK_LISTING = { feeMonthlyJpy: 980, currency: 'JPY', billing: 'coming_soon', per: 'program', tracks: 'unlimited' };
+   LISTING FEE: none. Listing used to cost a flat ¥980 per program per
+   month, but the pricing model changed (user decision, 2026-12-20 —
+   see the pricing section above): Loop is a free venue, so listing
+   works is free, with no limit on the number of works per program.
+   If a listed work is ever sold inside Loop, the standard 10% sales
+   commission applies to that sale (recorded in the sales ledger),
+   exactly like a Business Plaza sale.
+   Tracks still wait in 'pending_payment' after registration — the
+   status name is legacy; it now simply means "awaiting the operator
+   check" — and an admin activates them manually after checking (see
+   the /api/admin/tracks endpoints). No charge is made and no card is
+   collected anywhere. */
+const TRACK_LISTING = { feeMonthlyJpy: 0, currency: 'JPY', billing: 'not_started', per: 'program', tracks: 'unlimited', model: 'free' };
 const TRACK_AUDIO_MAX_BYTES = 20 * 1024 * 1024;
 const TRACK_CATEGORIES = ['music', 'voice', 'other', 'video'];
 const TRACK_PROGRAMS = ['artist', 'creator'];
@@ -1210,20 +1282,20 @@ app.delete('/api/tracks/:id', authRequired, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* Payment of the flat listing fee (¥980/month per program, unlimited
-   works). STUB (see the section comment above): returns 503
-   until Stripe is connected and nothing is charged. While billing is
-   stubbed, the per-track status flow is unchanged — tracks stay in
-   'pending_payment' until an admin activates them. */
+/* Legacy payment endpoint for the old listing fee. Listing is free
+   since the 2026-12-20 pricing change, so there is nothing to pay:
+   this stays only so older clients get a clear answer instead of a
+   404. Tracks stay in 'pending_payment' (awaiting the operator check)
+   until an admin activates them. */
 app.post('/api/tracks/:id/pay', authRequired, async (req, res) => {
   const { rows } = await pool.query(
     'SELECT id FROM tracks WHERE id = $1 AND owner_id = $2',
     [req.params.id, req.user.id]
   );
   if (!rows[0]) return res.status(404).json({ error: 'track not found or not yours' });
-  res.status(503).json({
-    error: 'billing_coming_soon',
-    message: '決済機能は近日公開です。課金は発生しません。',
+  res.status(410).json({
+    error: 'payment_not_required',
+    message: '掲載は無料です。支払いは不要です（掲載は運営の確認後に始まります）。',
     listing: TRACK_LISTING,
   });
 });
