@@ -144,12 +144,13 @@ CREATE TABLE IF NOT EXISTS poll_votes (
   PRIMARY KEY (poll_id, user_id)
 );
 
--- Works catalog (paid listing): independent artists and other creators
+-- Works catalog (free listing since the 2026-12-20 pricing change):
+-- independent artists and other creators
 -- and public figures (actors, film directors, comedians, athletes, ...)
 -- register their own works — songs, voice / audio pieces and video
 -- works — granting Loop a licence to attach and stream them in posts.
--- A work becomes attachable only when status = 'active' (payment
--- confirmed / admin approved). The media and artwork bytes live in the
+-- A work becomes attachable only when status = 'active' (admin
+-- approved after the operator check). The media and artwork bytes live in the
 -- media table as rows with post_id NULL; they are served only through
 -- the track endpoints, which enforce the status.
 CREATE TABLE IF NOT EXISTS tracks (
@@ -173,7 +174,8 @@ CREATE TABLE IF NOT EXISTS tracks (
   -- 'artist'  = the artist program (music artists; audio works),
   -- 'creator' = the creator / public-figure program (actors, film
   -- directors, comedians, athletes, ...; video works mainly, audio
-  -- also accepted). The flat ¥980/month fee applies per program.
+  -- also accepted). Listing is free (the old flat ¥980/month fee per
+  -- program was abolished on 2026-12-20).
   program          TEXT NOT NULL DEFAULT 'artist'
                      CHECK (program IN ('artist','creator')),
   media_id         INTEGER REFERENCES media(id) ON DELETE SET NULL,
@@ -335,6 +337,36 @@ CREATE TABLE IF NOT EXISTS live_reports (
 
 CREATE INDEX IF NOT EXISTS idx_live_streams_status ON live_streams (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_live_reports_status ON live_reports (status, created_at ASC);
+
+-- Sales ledger for the free + commission pricing model (user decision,
+-- 2026-12-20): Loop itself is completely free — the paid plan tiers were
+-- abolished — and the operator's only revenue is a commission: when a
+-- product sells inside Loop (Business Plaza / works catalog), 10% of
+-- the sale amount is the operator fee, charged to the seller. This
+-- table only RECORDS sales and the fee that applies (10%, rounded down
+-- to whole yen, computed by recordSaleLedger in src/server.js). Rows
+-- stay in status 'recorded' and NOTHING is charged or collected while
+-- the payment feature is not connected. When payments go live, the
+-- checkout flow records each sale here and collects fee_amount_jpy;
+-- the status CHECK is widened at that point (recorded -> charged ->
+-- settled). buyer_id is optional because an in-Loop sale may be
+-- recorded for a buyer who has no Loop account yet.
+CREATE TABLE IF NOT EXISTS sales_ledger (
+  id             SERIAL PRIMARY KEY,
+  seller_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  buyer_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  source         TEXT NOT NULL CHECK (source IN ('plaza','catalog')),
+  item_ref       TEXT,
+  item_title     TEXT,
+  amount_jpy     INTEGER NOT NULL CHECK (amount_jpy >= 0),
+  fee_rate       NUMERIC(5,4) NOT NULL DEFAULT 0.1000,
+  fee_amount_jpy INTEGER NOT NULL CHECK (fee_amount_jpy >= 0),
+  status         TEXT NOT NULL DEFAULT 'recorded' CHECK (status IN ('recorded')),
+  created_at     TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_ledger_seller ON sales_ledger (seller_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sales_ledger_created ON sales_ledger (created_at DESC);
 `;
 
 async function migrate() {
