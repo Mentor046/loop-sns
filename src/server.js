@@ -644,6 +644,11 @@ app.post('/api/posts', authRequired, async (req, res) => {
       );
     }
     await client.query('COMMIT');
+    if (parent) {
+      // A reply notifies the author of the post it answers.
+      const { rows: prow } = await pool.query('SELECT user_id FROM posts WHERE id = $1', [parent]);
+      if (prow[0]) notify(prow[0].user_id, req.user.id, 'reply', parent);
+    }
     const { rows: full } = await pool.query(postQuery(req.user.id) + ' WHERE p.id = $1', [postId]);
     res.status(201).json({ post: full[0] });
   } catch (e) {
@@ -719,15 +724,72 @@ app.delete('/api/posts/:id', authRequired, async (req, res) => {
   res.json({ ok: true });
 });
 
-function toggle(table) {
+/* ----------------------------- notifications ----------------------------- */
+/* The basic "come back" mechanism: follows, likes, reposts and replies
+   create one notification row for the recipient, who sees an unread
+   badge in the header and a list under 通知. Nothing is pushed, emailed
+   or collected — the rows are the whole feature. Self-actions never
+   notify (also enforced by a CHECK on the table). */
+async function notify(recipientId, actorId, type, postId) {
+  if (!recipientId || recipientId === actorId) return;
+  try {
+    await pool.query(
+      'INSERT INTO notifications (user_id, actor_id, type, post_id) VALUES ($1, $2, $3, $4)',
+      [recipientId, actorId, type, postId || null]
+    );
+  } catch (e) {
+    if (e.code !== '23505') console.error('notify failed', e); // duplicate event: already recorded
+  }
+}
+
+async function unnotify(recipientId, actorId, type, postId) {
+  try {
+    await pool.query(
+      'DELETE FROM notifications WHERE user_id = $1 AND actor_id = $2 AND type = $3 AND COALESCE(post_id, 0) = $4',
+      [recipientId, actorId, type, postId || 0]
+    );
+  } catch (e) { console.error('unnotify failed', e); }
+}
+
+app.get('/api/notifications', authRequired, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT n.id, n.type, n.post_id, n.read_at, n.created_at,
+            a.id AS actor_id, a.username AS actor_username,
+            a.display_name AS actor_name, a.is_official AS actor_official,
+            a.is_celebrity AS actor_celebrity,
+            LEFT(p.body, 80) AS post_excerpt
+     FROM notifications n
+     JOIN users a ON a.id = n.actor_id
+     LEFT JOIN posts p ON p.id = n.post_id
+     WHERE n.user_id = $1
+     ORDER BY n.created_at DESC, n.id DESC LIMIT 50`,
+    [req.user.id]
+  );
+  const { rows: c } = await pool.query(
+    'SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL',
+    [req.user.id]
+  );
+  res.json({ notifications: rows, unread_count: c[0].n });
+});
+
+app.post('/api/notifications/read', authRequired, async (req, res) => {
+  await pool.query(
+    'UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL',
+    [req.user.id]
+  );
+  res.json({ ok: true });
+});
+
+function toggle(table, notifyType) {
   return async (req, res) => {
     const postId = req.params.id;
     const { rows } = await pool.query(
-      `SELECT id FROM posts WHERE id = $1 AND NOT hidden
+      `SELECT id, user_id AS author_id FROM posts WHERE id = $1 AND NOT hidden
          AND (publish_at IS NULL OR publish_at <= now() OR user_id = $2)`,
       [postId, req.user.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'post not found' });
+    const authorId = rows[0].author_id;
     const del = await pool.query(
       `DELETE FROM ${table} WHERE user_id = $1 AND post_id = $2`,
       [req.user.id, postId]
@@ -736,6 +798,9 @@ function toggle(table) {
     if (!del.rowCount) {
       await pool.query(`INSERT INTO ${table} (user_id, post_id) VALUES ($1, $2)`, [req.user.id, postId]);
       active = true;
+      if (notifyType) notify(authorId, req.user.id, notifyType, Number(postId));
+    } else if (notifyType) {
+      unnotify(authorId, req.user.id, notifyType, Number(postId));
     }
     const { rows: c } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM ${table} WHERE post_id = $1`, [postId]
@@ -743,8 +808,8 @@ function toggle(table) {
     res.json({ active, count: c[0].n });
   };
 }
-app.post('/api/posts/:id/like', authRequired, toggle('likes'));
-app.post('/api/posts/:id/repost', authRequired, toggle('reposts'));
+app.post('/api/posts/:id/like', authRequired, toggle('likes', 'like'));
+app.post('/api/posts/:id/repost', authRequired, toggle('reposts', 'repost'));
 app.post('/api/posts/:id/save', authRequired, toggle('saves'));
 
 app.get('/api/saved', authRequired, async (req, res) => {
@@ -798,6 +863,70 @@ app.get('/api/timeline/:kind', authOptional, async (req, res) => {
   }
   const { rows } = await pool.query(sql, params);
   res.json({ posts: rows });
+});
+
+/* ------------------------------ discover feed ---------------------------- */
+/* The "keep browsing" mechanism of the large platforms, in a simple
+   form: one mixed feed, separate from the chronological following
+   timeline, that blends posts from outside the reader's follows with
+   Business Plaza listings and works-catalog entries, so a visitor
+   always has something else to look at. Ranking is deliberately
+   simple and explainable: reactions (likes + 2*reposts + replies)
+   weighted x3 plus a freshness term that decays to zero over 48
+   hours. Listings and works carry no reactions, so they rank on
+   freshness alone (x0.9, plus a small base so a brand-new listing can
+   appear). No personal data is used for the ranking — the same feed
+   is computed for everyone. */
+function freshnessScore(createdAt) {
+  const ageHours = (Date.now() - new Date(createdAt).getTime()) / 3600000;
+  return Math.max(0, 48 - ageHours);
+}
+
+app.get('/api/discover', authOptional, async (req, res) => {
+  const meId = req.user ? req.user.id : 0;
+  const limit = Math.min(Number(req.query.limit) || 50, 100);
+  const vis = `AND ${visibleSql(meId)}`;
+
+  const { rows: posts } = await pool.query(
+    postQuery(meId) + ` WHERE p.parent_id IS NULL AND NOT p.hidden ${vis}
+      ORDER BY p.created_at DESC LIMIT 80`
+  );
+  const { rows: businesses } = await pool.query(
+    `SELECT b.id, b.name, b.category, b.intro, b.shop_url, b.created_at,
+            u.username, u.display_name, u.is_official
+     FROM businesses b JOIN users u ON u.id = b.user_id
+     ORDER BY b.created_at DESC LIMIT 30`
+  );
+  const { rows: tracks } = await pool.query(
+    TRACK_SELECT + ` WHERE tr.status = 'active' ORDER BY tr.created_at DESC LIMIT 30`
+  );
+
+  const items = [];
+  for (const p of posts) {
+    const engagement = (p.like_count || 0) + 2 * (p.repost_count || 0) + (p.reply_count || 0);
+    items.push({
+      kind: 'post', created_at: p.created_at,
+      score: engagement * 3 + freshnessScore(p.created_at),
+      post: p,
+    });
+  }
+  for (const b of businesses) {
+    items.push({
+      kind: 'business', created_at: b.created_at,
+      score: freshnessScore(b.created_at) * 0.9 + 2,
+      business: b,
+    });
+  }
+  for (const tr of tracks) {
+    items.push({
+      kind: 'track', created_at: tr.created_at,
+      score: freshnessScore(tr.created_at) * 0.9 + 2,
+      track: trackJson(tr),
+    });
+  }
+  items.sort((a, b) =>
+    (b.score - a.score) || (new Date(b.created_at) - new Date(a.created_at)));
+  res.json({ items: items.slice(0, limit) });
 });
 
 /* ------------------------------ video feed ------------------------------- */
@@ -881,6 +1010,9 @@ app.post('/api/users/:id/follow', authRequired, async (req, res) => {
   if (!del.rowCount) {
     await pool.query('INSERT INTO follows (follower_id, followee_id) VALUES ($1, $2)', [req.user.id, target]);
     following = true;
+    notify(target, req.user.id, 'follow', null);
+  } else {
+    unnotify(target, req.user.id, 'follow', null);
   }
   const { rows: c } = await pool.query(
     'SELECT COUNT(*)::int AS n FROM follows WHERE followee_id = $1', [target]
@@ -1109,6 +1241,100 @@ app.get('/api/admin/sales-ledger', authRequired, adminRequired, async (req, res)
   );
   res.json({ entries: rows, totals: totals[0], commission_rate: PRICING.commissionRate, billing: PRICING.billing });
 });
+
+/* --------------------------------- ads ---------------------------------- */
+/* Ad slots (user decision, 2026-12-20): the client interleaves the
+   active ads into the home timelines and the discover feed at a fixed
+   interval, always with a visible 広告 / Ad label. The slots are
+   managed by the operator only (admin endpoints below); for now they
+   carry the operator's own products and no slot is sold to a third
+   party. Serving an ad collects nothing about the reader. */
+app.get('/api/ads', async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, title, body, link_url, price_text, created_at
+     FROM ads WHERE active ORDER BY sort ASC, id ASC LIMIT 20`
+  );
+  res.json({ ads: rows });
+});
+
+app.get('/api/admin/ads', authRequired, adminRequired, async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM ads ORDER BY sort ASC, id ASC');
+  res.json({ ads: rows });
+});
+
+function cleanAd(body) {
+  const title = String((body || {}).title || '').trim().slice(0, 80);
+  const text = String((body || {}).body || '').trim().slice(0, 300);
+  const link = (body || {}).linkUrl ? String(body.linkUrl).slice(0, 500) : null;
+  if (link && !/^https?:\/\//i.test(link)) return { error: 'link URL must be http(s)' };
+  const price = (body || {}).priceText ? String(body.priceText).slice(0, 60) : null;
+  const sort = Number.isInteger(Number((body || {}).sort)) ? Number(body.sort) : 0;
+  return { title, body: text, link_url: link, price_text: price, sort };
+}
+
+app.post('/api/admin/ads', authRequired, adminRequired, async (req, res) => {
+  const ad = cleanAd(req.body);
+  if (ad.error) return res.status(400).json({ error: ad.error });
+  if (!ad.title) return res.status(400).json({ error: 'ad title required (max 80 chars)' });
+  const { rows } = await pool.query(
+    `INSERT INTO ads (title, body, link_url, price_text, sort) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+    [ad.title, ad.body, ad.link_url, ad.price_text, ad.sort]
+  );
+  res.status(201).json({ ad: rows[0] });
+});
+
+app.patch('/api/admin/ads/:id', authRequired, adminRequired, async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows: cur } = await pool.query('SELECT * FROM ads WHERE id = $1', [id]);
+  if (!cur[0]) return res.status(404).json({ error: 'ad not found' });
+  const merged = {
+    title: req.body && req.body.title !== undefined ? req.body.title : cur[0].title,
+    body: req.body && req.body.body !== undefined ? req.body.body : cur[0].body,
+    linkUrl: req.body && req.body.linkUrl !== undefined ? req.body.linkUrl : cur[0].link_url,
+    priceText: req.body && req.body.priceText !== undefined ? req.body.priceText : cur[0].price_text,
+    sort: req.body && req.body.sort !== undefined ? req.body.sort : cur[0].sort,
+  };
+  const ad = cleanAd(merged);
+  if (ad.error) return res.status(400).json({ error: ad.error });
+  if (!ad.title) return res.status(400).json({ error: 'ad title required (max 80 chars)' });
+  const active = req.body && typeof req.body.active === 'boolean' ? req.body.active : cur[0].active;
+  const { rows } = await pool.query(
+    `UPDATE ads SET title = $1, body = $2, link_url = $3, price_text = $4, sort = $5, active = $6, updated_at = now()
+     WHERE id = $7 RETURNING *`,
+    [ad.title, ad.body, ad.link_url, ad.price_text, ad.sort, active, id]
+  );
+  res.json({ ad: rows[0] });
+});
+
+app.delete('/api/admin/ads/:id', authRequired, adminRequired, async (req, res) => {
+  const { rowCount } = await pool.query('DELETE FROM ads WHERE id = $1', [Number(req.params.id)]);
+  if (!rowCount) return res.status(404).json({ error: 'ad not found' });
+  res.json({ ok: true });
+});
+
+/* Default ad slots: the operator's own products (Gumroad listings),
+   inserted once at startup only while the ads table is completely
+   empty, so operator edits and deletions are never overwritten. */
+const DEFAULT_ADS = [
+  ['Car Repair Shop', '故障診断クイズで進む、整備ショップのブラウザゲーム（英語版）。', 'https://zhixing6.gumroad.com/l/tgcreq', '$5', 1],
+  ['SKY DRIFT 3D', '3Dシューティング・フライヤーのブラウザゲーム（英語版）。', 'https://zhixing6.gumroad.com/l/vaggai', '$5', 2],
+  ['Solo Books Studio', 'フリーランス向け経理アシスタント（英語版ツール）。', 'https://zhixing6.gumroad.com/l/aslyzb', '$29', 3],
+  ['Salon Record Studio', 'サロン向けのセッション記録ツール（英語版）。', 'https://zhixing6.gumroad.com/l/bhmpy', '$29', 4],
+  ['Get Paid Studio', 'フリーランスの請求フォローを助けるツール（英語版）。', 'https://zhixing6.gumroad.com/l/biqnja', '$29', 5],
+  ['Fusion Mission Designer', '核融合推進ミッションの設計ツール（英語版）。', 'https://zhixing6.gumroad.com/l/fqsbvt', '$29', 6],
+];
+
+async function seedDefaultAds() {
+  await pool.query(
+    `INSERT INTO ads (title, body, link_url, price_text, sort)
+     SELECT v.title, v.body, v.link_url, v.price_text, v.sort
+     FROM (VALUES ($1,$2,$3,$4,$5),($6,$7,$8,$9,$10),($11,$12,$13,$14,$15),
+                  ($16,$17,$18,$19,$20),($21,$22,$23,$24,$25),($26,$27,$28,$29,$30))
+       AS v(title, body, link_url, price_text, sort)
+     WHERE NOT EXISTS (SELECT 1 FROM ads)`,
+    DEFAULT_ADS.flat()
+  );
+}
 
 /* --------------------- creator works catalog (tracks) -------------------- */
 /* Free listing for independent artists AND other creators and public
@@ -2611,6 +2837,9 @@ migrate()
     await pool.query(
       "UPDATE live_streams SET status = 'ended', ended_at = now() WHERE status = 'live'"
     ).catch(() => {});
+    // One-time seeding of the operator's own ad slots (no-op once the
+    // ads table holds anything, including operator edits).
+    await seedDefaultAds().catch((e) => console.error('default ads seed failed', e));
     server.listen(PORT, () => console.log(`Loop listening on :${PORT}`));
   })
   .catch((err) => {
